@@ -1,6 +1,6 @@
 // Practice mode: a piece scrolls past as sheet music and waits for each note to be played.
 import { LIBRARY } from './pieces.js';
-import { RANGES, abcName, loadAbcjs, noteCount, noteName, oneLine, readTargets } from './score.js';
+import { RANGES, abcName, keyOf, loadAbcjs, noteCount, noteName, oneLine, readTargets } from './score.js';
 
 const HOLD = 0.09;          // s a note must be heard, settled, before it counts
 const REARTICULATE_DB = 6;  // a dip and rise this large marks a new bow stroke on a repeated note
@@ -20,6 +20,7 @@ export function createPractice({ settings, saveSettings, palette, centsColour, c
   let userPieces = loadUserPieces();
   let piece = null;
   let tune = null;
+  let pieceKey = null; // { tonic, minor } from the score's K: line
   let targets = [];  // { pitches, duration, elem, skip, result: { sum, n } | null, missed }
   let index = 0;
   let lastHit = null;    // the target most recently played, still collecting its intonation
@@ -90,6 +91,7 @@ export function createPractice({ settings, saveSettings, palette, centsColour, c
     const drawn = $('score').querySelector('svg')?.getBoundingClientRect();
     if (drawn) Object.assign($('score').style, { overflow: 'visible', width: `${drawn.width}px`, height: `${drawn.height}px` });
     targets = readTargets(tune);
+    pieceKey = keyOf(tune);
     const [lo, hi] = range();
     targets.forEach((t, i) => {
       t.skip = t.pitches.every((p) => p < lo || p > hi);
@@ -281,8 +283,9 @@ Rules:
 4. Write every note at the pitch the ${inst} actually plays, writing out any octave signs in full.
 5. Keep every note between ${noteName(lo)} and ${noteName(hi)} (${abcName(lo)} to ${abcName(hi)} in ABC). If a passage goes outside that range, move it by an octave and add a comment line starting with % saying where.
 6. Leave out grace notes and ornaments such as trills; write just the main note. Ties, slurs, dynamics and articulation marks are fine.
-7. Keep repeat signs (|: and :|) and first and second endings ([1 and [2) as written rather than writing the repeats out.
-8. Don't guess: if part of the music is unclear, add a % comment saying so.`;
+7. Keep the key signature and every accidental exactly as written (for example F♯ rather than G♭), since the app uses the spelling to work out Pythagorean intonation.
+8. Keep repeat signs (|: and :|) and first and second endings ([1 and [2) as written rather than writing the repeats out.
+9. Don't guess: if part of the music is unclear, add a % comment saying so.`;
   }
 
   // Parses pasted ABC and reports what the app will make of it.
@@ -405,7 +408,18 @@ Rules:
       return [lo, hi];
     },
     // The rest of the piece as [midi, beats] for the demo to play, from the current note
-    demoNotes: () => (visible && targets.some((t) => !t.skip) ? targets.filter((t) => !t.skip).map((t) => [t.pitches[0], Math.max(0.8, t.duration * 4)]) : null),
+    demoNotes: () => (visible && targets.some((t) => !t.skip) ? targets.filter((t) => !t.skip).map((t) => [t.pitches[0], Math.max(0.8, t.duration * 4), t.fifths[0]]) : null),
+    // The key of the piece being practised
+    key: () => (visible && targets.length ? pieceKey : null),
+    // How the score writes pitch `m` if it is the note being waited for or the one just played, else null
+    spelling(m) {
+      if (!visible) return null;
+      for (const t of [finished() ? null : targets[index], lastHit]) {
+        const i = t ? t.pitches.indexOf(m) : -1;
+        if (i >= 0) return t.fifths[i];
+      }
+      return null;
+    },
     async instrumentChanged() {
       if (visible) await choose(fillPicker());
       else piece = null;

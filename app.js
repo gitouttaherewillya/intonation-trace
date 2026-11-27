@@ -1,13 +1,13 @@
 import { createDetector } from './pitch.js';
 import { createPractice } from './practice.js';
+import { ALL_KEYS, SYSTEMS, SYSTEM_NAMES, fifthsInKey, keyFor, keyName, keyValue, offset, parseKey, pitchClassOf, spell } from './intonation.js';
 
-const NOTE_NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
 const INSTRUMENTS = {
   violin: [55, 62, 69, 76], // G3 D4 A4 E5
   viola: [48, 55, 62, 69],  // C3 G3 D4 A4
   cello: [36, 43, 50, 57],  // C2 G2 D3 A3
 };
-const DEFAULTS = { instrument: 'violin', ref: 440, tuning: 'pure', tolerance: 5, window: 8, gate: -55, autoStop: 10, recordTakes: false, mode: 'trace', piece: '' };
+const DEFAULTS = { instrument: 'violin', ref: 440, tuning: 'pure', tolerance: 5, window: 8, gate: -55, autoStop: 10, recordTakes: false, mode: 'trace', piece: '', system: 'equal', key: '-1' };
 const STORAGE_KEY = 'intonation-trace-settings';
 const BUF_SIZE = 2048;
 const MAX_FREQ = 2600;
@@ -38,8 +38,28 @@ const freqToMidi = (f) => 69 + 12 * Math.log2(f / settings.ref);
 const midiToFreq = (m) => settings.ref * 2 ** ((m - 69) / 12);
 const pitchClass = (m) => ((m % 12) + 12) % 12;
 const octaveOf = (m) => Math.floor(m / 12) - 1;
-const centsOff = (midi) => (midi - Math.round(midi)) * 100;
 const isBlack = (m) => [1, 3, 6, 8, 10].includes(pitchClass(m));
+
+// ---------- intonation ----------
+
+// The key notes are judged in: the score's when practising a piece, otherwise the one picked.
+const pickedKey = () => parseKey(settings.key);
+const currentKey = () => practice.key() ?? pickedKey();
+
+// Where note `m` should sit, in cents from equal temperament, under an intonation system. The score's
+// spelling of the note is used when there is one (F♯ and G♭ differ in Pythagorean intonation).
+function targetOffset(m, system = settings.system) {
+  return offset(system, currentKey(), pitchClass(m), practice.spelling(m));
+}
+
+// Cents sharp (+) or flat (−) of where the nearest note should be.
+function centsOff(midi) {
+  const m = Math.round(midi);
+  return (midi - m) * 100 - targetOffset(m);
+}
+
+// The note's name as the key (or the score) spells it: G♯ in A major, A♭ in F minor.
+const spellNote = (m) => spell(practice.spelling(m) ?? fifthsInKey(currentKey(), pitchClass(m)));
 
 // Open strings, either tuned in pure 3:2 fifths from the A string (as string players tune) or equal tempered.
 function openStrings() {
@@ -246,11 +266,12 @@ function scheduleDemo() {
     d.next = Math.max(d.next, audio.ctx.currentTime + 0.3);
   }
   while (d.next < audio.ctx.currentTime + 0.4) {
-    const [midi, beats] = tune[d.i % tune.length];
+    const [midi, beats, fifths = null] = tune[d.i % tune.length];
+    const aim = offset(settings.system, currentKey(), pitchClass(midi), fifths); // plays in the chosen system
     const start = d.next, dur = beats * BEAT;
     const onset = (rand(d.i * 2) - 0.5) * 50; // lands up to ±25 cents out...
     const settle = (rand(d.i * 2 + 1) - 0.5) * 16; // ...then is corrected to within ±8
-    const freq = (cents) => midiToFreq(midi + cents / 100);
+    const freq = (cents) => midiToFreq(midi + (aim + cents) / 100);
     d.osc.frequency.setTargetAtTime(freq(onset), start, 0.012);
     d.osc.frequency.setTargetAtTime(freq(settle), start + 0.06, 0.22);
     d.env.gain.setTargetAtTime(0.3, start, 0.04);
@@ -504,7 +525,7 @@ function drawPitch(now) {
     ctx.globalAlpha = 0.6;
     ctx.fillRect(KEYS_W, sy - 1, w - KEYS_W, 2);
     ctx.globalAlpha = 1;
-    const label = `${NOTE_NAMES[pitchClass(s.note)]} ${s.freq.toFixed(1)}`;
+    const label = `${'C D EF G A B'[pitchClass(s.note)]} ${s.freq.toFixed(1)}`; // open strings are all naturals
     ctx.fillStyle = palette.plot;
     ctx.fillRect(KEYS_W + 3, sy - 9, ctx.measureText(label).width + 8, 18);
     ctx.fillStyle = palette.ink;
@@ -529,7 +550,7 @@ function drawPitch(now) {
     const m = Math.round(last.midi);
     ctx.fillStyle = palette.ink;
     ctx.font = '600 13px system-ui, sans-serif';
-    ctx.fillText(`${NOTE_NAMES[pitchClass(m)]}${octaveOf(m)}`, plotW + 10, y(last.midi) - 8);
+    ctx.fillText(`${spellNote(m)}${octaveOf(m)}`, plotW + 10, y(last.midi) - 8);
     ctx.font = '12px system-ui, sans-serif';
     ctx.fillStyle = palette.muted;
     ctx.fillText(midiToFreq(last.midi).toFixed(1), plotW + 10, y(last.midi) + 8);
@@ -640,11 +661,12 @@ function updateReadout(now) {
     needleCents += (cents - needleCents) * 0.35;
     $('needle').style.left = `${50 + Math.max(-50, Math.min(50, needleCents))}%`;
     $('needle').style.background = centsColour(needleCents);
-    $('noteName').textContent = NOTE_NAMES[pitchClass(m)];
+    $('noteName').textContent = spellNote(m);
     $('noteOct').textContent = octaveOf(m);
     $('cents').textContent = `${formatCents(cents)}¢`;
     $('cents').style.color = centsColour(cents);
     $('freq').textContent = `${midiToFreq(last.midi).toFixed(1)} Hz`;
+    showTicks(m);
   } else if (!paused) {
     $('noteName').textContent = '–';
     $('noteOct').textContent = '';
@@ -655,6 +677,28 @@ function updateReadout(now) {
   $('levelBar').style.width = pct(lastDb);
   $('gateMark').style.left = pct(settings.gate);
 }
+
+// Small marks on the needle's scale showing where this note would sit in the other intonation systems,
+// relative to the chosen one at the centre. Marks within a few cents of each other share a label.
+let ticksShown = '';
+function showTicks(m) {
+  const here = targetOffset(m);
+  const groups = [];
+  for (const system of SYSTEMS) {
+    if (system === settings.system) continue;
+    const c = Math.max(-48, Math.min(48, targetOffset(m, system) - here));
+    const near = groups.find((g) => Math.abs(g.c - c) < 3);
+    if (near) near.names.push(system);
+    else groups.push({ c, names: [system] });
+  }
+  const html = groups.map((g) => {
+    const label = g.names.map((n) => TICK_LABELS[n]).join('·');
+    const title = g.names.map((n) => `${SYSTEM_NAMES[n]}: ${formatCents(targetOffset(m, n) - here)}¢`).join(', ');
+    return `<span class="tick" style="left:${50 + g.c}%" title="${title}"><span>${label}</span></span>`;
+  }).join('');
+  if (html !== ticksShown) $('ticks').innerHTML = ticksShown = html;
+}
+const TICK_LABELS = { equal: 'equal', pythagorean: 'Pyth.', just: 'just' };
 
 // ---------- wake lock (keeps the screen on while practising) ----------
 
@@ -716,6 +760,43 @@ for (const id of ['record', 'recordStart']) {
   });
 }
 
+// Intonation system (segmented) and key (− name +, with the name opening a list of every key)
+const systemButtons = [...document.querySelectorAll('[data-system]')];
+for (const b of systemButtons) b.addEventListener('click', () => {
+  settings.system = b.dataset.system;
+  saveSettings();
+  showIntonation();
+  redraw();
+});
+$('keySelect').append(...['Major', 'Minor'].map((label, minor) => {
+  const group = document.createElement('optgroup');
+  group.label = label;
+  group.append(...ALL_KEYS.filter((k) => k.key.minor === Boolean(minor)).map((k) => new Option(k.label, k.value)));
+  return group;
+}));
+function setKey(key) {
+  settings.key = keyValue(key);
+  saveSettings();
+  showIntonation();
+  redraw();
+}
+$('keySelect').addEventListener('change', () => setKey(parseKey($('keySelect').value)));
+for (const [id, delta] of [['keyDown', -1], ['keyUp', 1]]) {
+  $(id).addEventListener('click', () => {
+    const k = pickedKey();
+    setKey(keyFor(pitchClassOf(k.tonic) + delta, k.minor));
+  });
+}
+function showIntonation() {
+  for (const b of systemButtons) b.setAttribute('aria-checked', String(b.dataset.system === settings.system));
+  const scoreKey = practice.key();
+  $('keyStep').hidden = Boolean(scoreKey);
+  $('keyFromScore').hidden = !scoreKey;
+  if (scoreKey) $('keyFromScore').textContent = `${keyName(scoreKey)}, from the score`;
+  $('keyLabel').textContent = keyName(pickedKey());
+  $('keySelect').value = settings.key;
+}
+
 $('toggle').addEventListener('click', () => (audio ? stop() : start(false)));
 $('startBig').addEventListener('click', () => start(false));
 $('demoBtn').addEventListener('click', () => start(true));
@@ -764,7 +845,7 @@ darkQuery.addEventListener('change', () => { readPalette(); practice.rerender();
 const practice = createPractice({
   settings, saveSettings, centsColour, centsOff,
   palette: () => palette,
-  onChange: () => redraw(),
+  onChange: () => { showIntonation(); redraw(); },
 });
 
 async function setMode(mode) {
@@ -774,6 +855,7 @@ async function setMode(mode) {
   $('modePractice').setAttribute('aria-pressed', String(mode === 'practice'));
   document.body.classList.toggle('practising', mode === 'practice');
   await practice.show(mode === 'practice');
+  showIntonation();
   redraw();
 }
 $('modeTrace').addEventListener('click', () => setMode('trace'));

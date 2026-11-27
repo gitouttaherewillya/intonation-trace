@@ -69,6 +69,20 @@
   <nav class="modes" aria-label="Mode">
     <button id="modeTrace" type="button" aria-pressed="true">Free play</button>
     <button id="modePractice" type="button" aria-pressed="false">Practise a piece</button>
+    <span class="spacer"></span>
+    <div class="intonation">
+      <div class="seg" role="radiogroup" aria-label="Intonation system" title="Which tuning notes are judged against">
+        <button type="button" role="radio" data-system="equal" title="Equal temperament, as on a piano">Equal</button>
+        <button type="button" role="radio" data-system="pythagorean" title="Pythagorean: chains of pure fifths from the open strings. Sharps sit high and flats low; good for scales and melody"><span class="long">Pythagorean</span><span class="short">Pyth.</span></button>
+        <button type="button" role="radio" data-system="just" title="Just: pure intervals above the key note, as against a drone. Thirds and sixths sit low">Just</button>
+      </div>
+      <div id="keyStep" class="key-step">
+        <button id="keyDown" type="button" aria-label="Key down a semitone" title="Key down a semitone">−</button>
+        <label class="key-name"><span id="keyLabel">D major</span><select id="keySelect" aria-label="Key"></select></label>
+        <button id="keyUp" type="button" aria-label="Key up a semitone" title="Key up a semitone">+</button>
+      </div>
+      <span id="keyFromScore" class="key-score" hidden></span>
+    </div>
   </nav>
 
   <div class="readout" aria-live="off">
@@ -76,7 +90,7 @@
     <div id="cents" class="cents"></div>
     <div id="tuner" class="tuner idle" aria-hidden="true">
       <span class="side">♭ flat</span>
-      <div class="scale"><div id="zone" class="zone"></div><div class="center"></div><div id="needle" class="needle"></div></div>
+      <div class="scale"><div id="zone" class="zone"></div><div class="center"></div><div id="ticks" class="ticks"></div><div id="needle" class="needle"></div></div>
       <span class="side">sharp ♯</span>
     </div>
     <div id="freq" class="freq"></div>

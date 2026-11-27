@@ -1,5 +1,7 @@
 // Reading ABC notation (via abcjs) into the notes a player is asked to play.
 
+import { fifthsOf, keyFromAbc } from './intonation.js';
+
 // Notes each instrument can play that the detector follows reliably (MIDI numbers).
 export const RANGES = {
   violin: [55, 93], // G3 to A6
@@ -25,7 +27,7 @@ export function loadAbcjs() {
 }
 
 // The notes to play, in playing order (repeats expanded, tied notes merged, grace notes left out):
-// [{ pitches: [midi, ...], start, duration, elem }]. Chords and double stops accept any of their notes.
+// [{ pitches: [midi, ...], fifths: [written spelling of each, or null], start, duration, elem }]. Chords and double stops accept any of their notes.
 export function readTargets(tune) {
   const { tracks } = tune.setUpAudio();
   // Chord symbols become a separate track with no link back to the music, so take the longest linked one
@@ -36,12 +38,32 @@ export function readTargets(tune) {
   for (const e of track) {
     const last = targets[targets.length - 1];
     if (last && Math.abs(last.start - e.start) < 1e-6) {
-      if (!last.pitches.includes(e.pitch)) last.pitches.push(e.pitch);
+      if (!last.pitches.includes(e.pitch)) {
+        last.pitches.push(e.pitch);
+        last.fifths.push(spelling(last.elem, e.pitch));
+      }
       continue;
     }
-    targets.push({ pitches: [e.pitch], start: e.start, duration: e.duration, elem: tune.getElementFromChar(e.startChar) });
+    const elem = tune.getElementFromChar(e.startChar);
+    targets.push({ pitches: [e.pitch], fifths: [spelling(elem, e.pitch)], start: e.start, duration: e.duration, elem });
   }
   return targets;
+}
+
+const NATURAL_PC = [0, 2, 4, 5, 7, 9, 11]; // C D E F G A B
+
+// How a sounding pitch is written (its line-of-fifths position, so F♯ and G♭ differ), or null if unknown.
+// The letter comes from the note's place on the staff; comparing the letter's natural pitch with the
+// sounding pitch gives the accidental, whether it comes from the key signature, the bar or the note itself.
+function spelling(elem, midi) {
+  let best = null;
+  for (const p of elem?.pitches || []) {
+    if (!Number.isFinite(p.pitch)) continue;
+    const step = ((p.pitch % 7) + 7) % 7;
+    const acc = ((((midi - NATURAL_PC[step]) % 12) + 18) % 12) - 6;
+    if (Math.abs(acc) <= 2 && (best === null || Math.abs(acc) < Math.abs(best.acc))) best = { step, acc };
+  }
+  return best ? fifthsOf('CDEFGAB'[best.step], best.acc) : null;
 }
 
 // Header fields that abcjs prints as text; the title is shown in the piece picker instead.
@@ -92,4 +114,9 @@ export function abcName(m) {
   const octave = Math.floor(m / 12) - 1;
   if (octave >= 5) return letter.toLowerCase() + "'".repeat(octave - 5);
   return letter + ','.repeat(4 - octave);
+}
+
+// The key the piece starts in, or null.
+export function keyOf(tune) {
+  try { return keyFromAbc(tune.getKeySignature()); } catch { return null; }
 }
