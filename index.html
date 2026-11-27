@@ -66,6 +66,11 @@
     </div>
   </section>
 
+  <nav class="modes" aria-label="Mode">
+    <button id="modeTrace" type="button" aria-pressed="true">Free play</button>
+    <button id="modePractice" type="button" aria-pressed="false">Practise a piece</button>
+  </nav>
+
   <div class="readout" aria-live="off">
     <div class="note"><span id="noteName">–</span><span id="noteOct"></span></div>
     <div id="cents" class="cents"></div>
@@ -76,6 +81,21 @@
     </div>
     <div id="freq" class="freq"></div>
   </div>
+
+  <section id="practice" class="practice" hidden aria-label="Practise a piece">
+    <div class="practice-bar">
+      <select id="pieceSelect" aria-label="Piece"></select>
+      <button id="addPiece" type="button" aria-label="Add your own piece"><span class="long">Add your own…</span><span class="short">+ Add</span></button>
+      <button id="removePiece" type="button" hidden>Remove</button>
+      <span class="spacer"></span>
+      <span id="progress" class="progress"></span>
+      <button id="prevNote" type="button" aria-label="Back one note" title="Back one note (←)">◀</button>
+      <button id="skipNote" type="button" aria-label="Skip this note" title="Skip this note (→)">▶</button>
+      <button id="restartPiece" type="button" aria-label="Restart the piece" title="Restart the piece"><span class="long">Restart</span><span class="short">↺</span></button>
+    </div>
+    <div id="scoreView" class="score-view"><div id="score"></div></div>
+    <p id="practiceMsg" class="practice-msg" role="status"></p>
+  </section>
 
   <main class="charts">
     <canvas id="pitchChart" aria-label="Pitch over time, with open strings as reference lines"></canvas>
@@ -103,6 +123,34 @@
       <p id="error" class="error" role="alert"></p>
     </div>
   </div>
+
+  <dialog id="addDialog" class="add-dialog" aria-labelledby="addTitle">
+    <h2 id="addTitle">Add your own piece</h2>
+    <p>Pieces are written in <a href="https://abcnotation.com/learn" target="_blank" rel="noopener">ABC notation</a>, a plain-text music format. Most AI assistants can write it for you from a photo or PDF of sheet music:</p>
+    <ol>
+      <li>Copy the prompt below. It is set up for the instrument you have selected.</li>
+      <li>Paste it into your AI assistant of choice (ChatGPT, Claude, Gemini…) along with a photo or PDF of the music.</li>
+      <li>Paste the ABC it gives you into the box below, or load a saved <code>.abc</code> file.</li>
+    </ol>
+    <div class="prompt-head">
+      <strong>Prompt</strong>
+      <button id="copyPrompt" type="button">Copy prompt</button>
+    </div>
+    <pre id="promptText" class="prompt"></pre>
+    <label for="abcInput"><strong>Your piece in ABC</strong></label>
+    <textarea id="abcInput" rows="7" spellcheck="false" placeholder="X:1&#10;T:My piece&#10;M:4/4&#10;L:1/4&#10;K:D clef=bass&#10;D, E, F, G, | A,4 |]"></textarea>
+    <div class="file-row">
+      <label class="btn" for="abcFile">Load a file…</label>
+      <input id="abcFile" type="file" accept=".abc,.txt,text/plain" hidden>
+    </div>
+    <p id="abcCheck" class="abc-check" role="status"></p>
+    <p class="small hint">Your pieces are saved in this browser only. Only add music you have the right to use, such as public-domain works.</p>
+    <div class="actions">
+      <button id="savePiece" class="primary" type="button" disabled>Add piece</button>
+      <button id="cancelPiece" type="button">Cancel</button>
+    </div>
+  </dialog>
+  <div id="abcScratch" class="scratch" aria-hidden="true"></div>
 
   <script type="module" src="app.js"></script>
 </body>

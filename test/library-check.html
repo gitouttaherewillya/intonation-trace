@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Library check</title>
+  <style>body { font: 14px system-ui, sans-serif; margin: 16px; } pre { white-space: pre-wrap; }</style>
+</head>
+<body>
+  <h1>Library check</h1>
+  <p>Renders every built-in piece and reports its range against the instrument and any parser warnings.</p>
+  <pre id="out">Checking…</pre>
+  <div id="scratch" style="position:absolute; left:-9999px"></div>
+  <script src="../vendor/abcjs-basic-min.js"></script>
+  <script type="module">
+    import { LIBRARY } from '../pieces.js';
+    import { RANGES, readTargets } from '../score.js';
+    const NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+    const name = (m) => NAMES[m % 12] + (Math.floor(m / 12) - 1);
+    const lines = [];
+    let problems = 0;
+    for (const [instrument, pieces] of Object.entries(LIBRARY)) {
+      const [lo, hi] = RANGES[instrument];
+      for (const piece of pieces) {
+        const [tune] = ABCJS.renderAbc('scratch', piece.abc);
+        const targets = readTargets(tune);
+        const pitches = targets.flatMap((t) => t.pitches);
+        const min = Math.min(...pitches), max = Math.max(...pitches);
+        const out = pitches.filter((p) => p < lo || p > hi).length;
+        const warn = (tune.warnings || []).length;
+        if (out || warn || !targets.length) problems++;
+        lines.push(`${out || warn ? 'PROBLEM' : 'ok     '} ${instrument.padEnd(6)} ${piece.id.padEnd(13)} ${String(targets.length).padStart(3)} notes  ${name(min)}–${name(max)}  out of range: ${out}  warnings: ${warn}`);
+        lines.push(`        ${targets.map((t) => t.pitches.map(name).join('+')).join(' ')}`);
+      }
+    }
+    lines.unshift(`${problems} problem(s)`);
+    document.getElementById('out').textContent = lines.join('\n');
+    window.result = lines.join('\n');
+  </script>
+</body>
+</html>

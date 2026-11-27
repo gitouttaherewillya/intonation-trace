@@ -3,10 +3,15 @@
 A real-time intonation display for violin, viola and cello practice. Play into your device's microphone and see:
 
 - **Tuner needle**: how far the current note is from the nearest note, moving left when flat and right when sharp, with the in-tune zone shaded green.
-- **Pitch trace**: your pitch over time against the open strings, in green when in tune, red when flat and blue when sharp. The ribbon gets thicker as you play louder.
+- **Pitch trace**: your pitch over time beside a piano keyboard, with the open strings drawn as bold lines. It is green when in tune, red when flat and blue when sharp, and the ribbon gets thicker as you play louder. Each semitone has its own row: black keys fill their row, and white keys stretch to meet them, so the keys either side of B–C and E–F look a little different from a real keyboard. The key you are playing lights up in its intonation colour.
 - **Cents chart**: the same deviation over time, from −50 to +50 cents, so you can see habits such as always landing flat on a particular note.
 
 Colours, the needle and the cents number follow the centre of your vibrato (averaged over about two cycles). The trace still shows the vibrato itself.
+
+There are two modes:
+
+- **Free play**: play anything and watch the display.
+- **Practise a piece**: sheet music scrolls past and waits for each note. Play the highlighted note and the score moves on to the next one, colouring the note you played green, red or blue for how in tune it was. See [Practise a piece](#practise-a-piece).
 
 It runs entirely in the browser. Audio never leaves your device.
 
@@ -29,17 +34,63 @@ The microphone is always switched off as soon as you leave the page, for example
 
 Tips: put the phone or laptop on your music stand, about a metre away. The screen stays awake while the display is listening, in browsers that support it. Cents are always measured against equal temperament at your chosen A4.
 
+## Practise a piece
+
+Choose **Practise a piece**, pick something from the list and start listening. A gold band marks the note to play, and the same note is highlighted on the keyboard and pitch chart. The score waits until it hears that note held steadily (about a tenth of a second) and then moves on. There is no tempo, so take each note at your own pace. A repeated note needs a fresh bow stroke (a change of note, a lift, or a re-attack).
+
+- **◀ / ▶** (or the arrow keys) go back a note or skip one if you get stuck. You can also tap a note on the score to jump to it.
+- **Restart** starts the piece again. At the end you get a summary of how many notes were in the green zone.
+- Notes outside the instrument's range are greyed out and skipped automatically.
+- **Watch a demo** plays the selected piece, so you can hear how it goes and watch the score follow.
+
+### The library
+
+Public-domain pieces, in a version for each instrument (the Bach is cello only):
+
+- G, D, C or A major scales over two octaves (depending on the instrument)
+- Twinkle, Twinkle, Little Star
+- Lightly Row
+- Ode to Joy (Beethoven)
+- Minuet in G, first section (Petzold, from the Anna Magdalena Bach notebook)
+- Cello Suite No. 1 in G, Prelude: opening bars (J. S. Bach)
+
+### Adding your own
+
+Pieces are written in [ABC notation](https://abcnotation.com/learn), a plain-text music format that AI assistants know well. Choose **Add your own…**, copy the prompt shown (it is tailored to your instrument's range and clef), and give it to an AI assistant with a photo or PDF of the music. Paste the ABC it returns, or load a `.abc` file. The app checks the piece straight away and tells you how many notes it found, their range, and any that are outside your instrument's range. Your pieces are saved in this browser only.
+
+The format the app expects:
+
+```abc
+X:1
+T:Title
+C:Composer
+M:3/4
+L:1/8
+K:G clef=bass
+|: D,2 G,,A,,B,,C, | D,2 G,,2 G,,2 :|
+```
+
+- One melodic line. For chords and double stops, any of the notes counts.
+- Repeats (`|: :|`) and first and second endings (`[1`, `[2`) are followed in playing order, and tied notes count once.
+- Grace notes are ignored. Chord symbols, lyrics and other text are fine but not shown.
+- Use `clef=bass` for cello, `clef=alto` for viola, and the default treble clef for violin.
+
 ## How it works
 
 - `pitch.js`: a [YIN](http://audition.ens.fr/adc/pdf/2002_JASA_YIN.pdf) fundamental-frequency detector. It uses parabolic interpolation, and high notes are measured across several periods for sub-cent accuracy.
 - `app.js`: microphone capture (echo cancellation, noise suppression and auto-gain are turned off), median smoothing, and the canvas drawing. The first ~45 ms of each note are held back until the analysis window holds only that note, because a window straddling the onset reads several cents sharp. Recording uses `MediaRecorder`.
-- No build step and no dependencies. It is a static site.
+- `practice.js` and `score.js`: practice mode. Pieces are drawn with [abcjs](https://github.com/paulrosen/abcjs) (MIT licence, version 6.7.2, kept in `vendor/` and loaded only when practice mode is opened). The notes to play come from abcjs's playback sequence, so key signatures, accidentals, ties and repeats are handled the same way a player reads them.
+- `pieces.js`: the built-in library, generated by `tools/build_pieces.py`. Each melody is written once and shifted by whole octaves for each instrument.
+- No build step. It is a static site.
 
 ## Develop
 
 ```sh
 python -m http.server 8000   # then open http://localhost:8000 (localhost counts as secure, so the mic works)
 node test/pitch.test.mjs     # detector accuracy checks from cello C2 to violin C7
+python tools/build_pieces.py # regenerate pieces.js after editing the library
 ```
+
+Open `test/library-check.html` to render every library piece and list its notes, range and any notation problems.
 
 Add `?demo` to the URL to start the demo straight away.

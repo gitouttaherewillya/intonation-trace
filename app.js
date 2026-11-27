@@ -1,4 +1,5 @@
 import { createDetector } from './pitch.js';
+import { createPractice } from './practice.js';
 
 const NOTE_NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
 const INSTRUMENTS = {
@@ -6,7 +7,7 @@ const INSTRUMENTS = {
   viola: [48, 55, 62, 69],  // C3 G3 D4 A4
   cello: [36, 43, 50, 57],  // C2 G2 D3 A3
 };
-const DEFAULTS = { instrument: 'violin', ref: 440, tuning: 'pure', tolerance: 5, window: 8, gate: -55, autoStop: 10, recordTakes: false };
+const DEFAULTS = { instrument: 'violin', ref: 440, tuning: 'pure', tolerance: 5, window: 8, gate: -55, autoStop: 10, recordTakes: false, mode: 'trace', piece: '' };
 const STORAGE_KEY = 'intonation-trace-settings';
 const BUF_SIZE = 2048;
 const MAX_FREQ = 2600;
@@ -15,6 +16,8 @@ const CENTS_RANGE = 50;
 const VIBRATO_WINDOW = 0.36; // s, about two vibrato cycles
 const ONSET_SETTLE = 0.045; // s, one analysis window
 const RIGHT_GUTTER = 92; // px kept free on the right of each chart for live labels
+const KEYS_W = 46;       // px of piano keyboard on the left of the pitch chart (and the same gutter on the cents chart)
+const BLACK_KEY_W = 28;
 
 const $ = (id) => document.getElementById(id);
 const settings = loadSettings();
@@ -37,6 +40,7 @@ const midiToFreq = (m) => settings.ref * 2 ** ((m - 69) / 12);
 const pitchClass = (m) => ((m % 12) + 12) % 12;
 const octaveOf = (m) => Math.floor(m / 12) - 1;
 const centsOff = (midi) => (midi - Math.round(midi)) * 100;
+const isBlack = (m) => [1, 3, 6, 8, 10].includes(pitchClass(m));
 
 // Open strings, either tuned in pure 3:2 fifths from the A string (as string players tune) or equal tempered.
 function openStrings() {
@@ -48,7 +52,10 @@ function openStrings() {
   });
 }
 
+// The pitch chart's range: the piece being practised, or the instrument's strings and an octave and more above
 function midiRange() {
+  const piece = practice.range();
+  if (piece) return piece;
   const notes = INSTRUMENTS[settings.instrument];
   return [notes[0] - 2, notes[notes.length - 1] + 10];
 }
@@ -62,6 +69,8 @@ function readPalette() {
   palette = {
     plot: get('--plot'), ink: get('--ink'), muted: get('--muted'), grid: get('--grid'),
     line: get('--line'), band: get('--band'), flat: get('--flat'), sharp: get('--sharp'), tune: get('--tune'),
+    accent: get('--accent'), target: get('--target'), keyWhite: get('--key-white'), keyBlack: get('--key-black'), keyEdge: get('--key-edge'),
+    keyLabel: get('--key-label'), rowAlt: get('--row-alt'),
   };
   palette.inkRgb = hexToRgb(palette.ink);
   palette.flatRgb = hexToRgb(palette.flat);
@@ -134,6 +143,7 @@ async function start(useDemo) {
   setPaused(false);
   setMuted(true);
   $('mute').hidden = !audio.demo;
+  if (audio.demo && practice.active) practice.restart();
   $('overlay').hidden = true;
   $('toggle').textContent = 'Stop';
   $('pause').disabled = false;
@@ -221,13 +231,24 @@ function roomImpulse(ctx, seconds = 1.8) {
   return ir;
 }
 
+// What the demo plays, as [midi, beats]: the piece being practised, or the built-in tune.
+function demoTune() {
+  return practice.demoNotes() || DEMO_TUNE.map(([step, beats]) => [INSTRUMENTS[settings.instrument][1] + step, beats]);
+}
+
 // Schedules the tune a little ahead of the audio clock.
 function scheduleDemo() {
   const d = audio.demo;
+  const tune = demoTune();
+  // Start from the top whenever the piece being practised is (re)started
+  if (practice.active && d.version !== practice.version) {
+    d.version = practice.version;
+    d.i = 0;
+    d.next = Math.max(d.next, audio.ctx.currentTime + 0.3);
+  }
   while (d.next < audio.ctx.currentTime + 0.4) {
-    const [step, beats] = DEMO_TUNE[d.i % DEMO_TUNE.length];
+    const [midi, beats] = tune[d.i % tune.length];
     const start = d.next, dur = beats * BEAT;
-    const midi = INSTRUMENTS[settings.instrument][1] + step;
     const onset = (rand(d.i * 2) - 0.5) * 50; // lands up to ±25 cents out...
     const settle = (rand(d.i * 2 + 1) - 0.5) * 16; // ...then is corrected to within ±8
     const freq = (cents) => midiToFreq(midi + cents / 100);
@@ -241,7 +262,7 @@ function scheduleDemo() {
     d.vib.gain.linearRampToValueAtTime(beats > 1 ? 14 : 6, start + Math.min(0.8, dur - 0.05));
     d.next += dur;
     d.i++;
-    if (d.i % DEMO_TUNE.length === 0) d.next += 2 * BEAT;
+    if (d.i % tune.length === 0) d.next += 2 * BEAT;
   }
 }
 
@@ -273,6 +294,7 @@ function tick() {
     }
     const smoothed = settle(now, smooth(now, midi));
     history.push({ t: now, midi: smoothed, db, centre: vibratoCentre(now, smoothed) });
+    if (practice.active) practice.update(history[history.length - 1]);
     if (!recorder) {
       // A take keeps its whole history for playback; otherwise only what is on screen is kept
       const cutoff = now - settings.window - 1;
@@ -444,7 +466,7 @@ function fitCanvas(canvas) {
   return { ctx, w, h };
 }
 
-const xOf = (t, now, plotW) => plotW * (1 - (now - t) / settings.window);
+const xOf = (t, now, plotW) => KEYS_W + (plotW - KEYS_W) * (1 - (now - t) / settings.window);
 const linked = (a, b) => a.midi !== null && b.midi !== null && b.t - a.t < 0.1 && Math.abs(b.midi - a.midi) < 0.7;
 const widthFor = (db) => 2 + 6 * Math.min(1, Math.max(0, (db - settings.gate) / 35));
 
@@ -458,37 +480,46 @@ function drawPitch(now) {
   const { ctx, w, h } = fitCanvas(pitchCanvas);
   const plotW = w - RIGHT_GUTTER;
   const [lo, hi] = midiRange();
-  const pad = 14;
+  const pad = 8;
   const y = (m) => pad + ((hi - m) / (hi - lo)) * (h - 2 * pad);
+  const rowH = (h - 2 * pad) / (hi - lo);
   ctx.clearRect(0, 0, w, h);
-  ctx.font = '12px system-ui, sans-serif';
   ctx.textBaseline = 'middle';
 
-  // Semitone grid, labelled at each C
-  const strings = openStrings();
-  for (let m = Math.ceil(lo); m <= hi; m++) {
-    ctx.fillStyle = palette.grid;
-    ctx.fillRect(0, Math.round(y(m)), w, 1);
-    if (pitchClass(m) === 0 && !strings.some((s) => Math.abs(y(s.midi) - y(m)) < 22)) {
-      ctx.fillStyle = palette.muted;
-      ctx.fillText(`C${octaveOf(m)}`, 6, y(m) - 7);
+  // One row per semitone, lined up with the keyboard: black-key rows shaded, a line between each B and C
+  for (let m = Math.floor(lo); m <= Math.ceil(hi); m++) {
+    if (isBlack(m)) {
+      ctx.fillStyle = palette.rowAlt;
+      ctx.fillRect(KEYS_W, y(m + 0.5), w - KEYS_W, rowH);
+    }
+    if (pitchClass(m) === 0) {
+      ctx.fillStyle = palette.grid;
+      ctx.fillRect(KEYS_W, Math.round(y(m - 0.5)), w - KEYS_W, 1);
     }
   }
 
-  // Open strings
-  for (const s of strings) {
-    const sy = Math.round(y(s.midi)) + 0.5;
-    ctx.strokeStyle = palette.line;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, sy);
-    ctx.lineTo(w, sy);
-    ctx.stroke();
+  // The note practice mode is waiting for
+  const target = practice.targetPitches();
+  if (target) {
+    ctx.fillStyle = palette.target;
+    ctx.globalAlpha = 0.3;
+    for (const m of target) ctx.fillRect(KEYS_W, y(m + 0.5), w - KEYS_W, rowH);
+    ctx.globalAlpha = 1;
+  }
+
+  // Open strings, bold
+  ctx.font = '600 12px system-ui, sans-serif';
+  for (const s of openStrings()) {
+    const sy = Math.round(y(s.midi));
+    ctx.fillStyle = palette.ink;
+    ctx.globalAlpha = 0.6;
+    ctx.fillRect(KEYS_W, sy - 1, w - KEYS_W, 2);
+    ctx.globalAlpha = 1;
     const label = `${NOTE_NAMES[pitchClass(s.note)]} ${s.freq.toFixed(1)}`;
     ctx.fillStyle = palette.plot;
-    ctx.fillRect(4, sy - 9, ctx.measureText(label).width + 6, 18);
+    ctx.fillRect(KEYS_W + 3, sy - 9, ctx.measureText(label).width + 8, 18);
     ctx.fillStyle = palette.ink;
-    ctx.fillText(label, 7, sy);
+    ctx.fillText(label, KEYS_W + 7, sy);
   }
 
   // Pitch trace: one ribbon per sustained note, thickness following loudness
@@ -501,8 +532,10 @@ function drawPitch(now) {
     ctx.fill();
   }
 
-  // Live note label at the head of the trace
   const last = latest(now);
+  drawKeyboard(ctx, h, lo, hi, y, rowH, last, target);
+
+  // Live note label at the head of the trace
   if (last) {
     const m = Math.round(last.midi);
     ctx.fillStyle = palette.ink;
@@ -512,6 +545,51 @@ function drawPitch(now) {
     ctx.fillStyle = palette.muted;
     ctx.fillText(midiToFreq(last.midi).toFixed(1), plotW + 10, y(last.midi) + 8);
   }
+}
+
+// A piano keyboard down the left edge, one semitone per row. Black keys fill their own row and white
+// keys stretch to meet them halfway, so the white keys beside B–C and E–F (no black key between) are
+// shorter than D, G and A. The note being played lights up in its intonation colour.
+function drawKeyboard(ctx, h, lo, hi, y, rowH, last, target) {
+  const played = last ? Math.round(last.midi) : null;
+  const playedColour = last ? centsColour(centsOff(last.centre)) : null;
+  const top = (m) => (isBlack(m + 1) ? y(m + 1) : y(m + 0.5));
+  const bottom = (m) => (isBlack(m - 1) ? y(m - 1) : y(m - 0.5));
+  const first = Math.floor(lo) - 1, end = Math.ceil(hi) + 1;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, KEYS_W, h);
+  ctx.clip();
+  ctx.fillStyle = palette.keyEdge;
+  ctx.fillRect(0, 0, KEYS_W, h);
+  for (let m = first; m <= end; m++) {
+    if (isBlack(m)) continue;
+    ctx.fillStyle = m === played ? playedColour : palette.keyWhite;
+    ctx.fillRect(0, top(m) + 0.5, KEYS_W - 1, bottom(m) - top(m) - 1);
+  }
+  for (let m = first; m <= end; m++) {
+    if (!isBlack(m)) continue;
+    ctx.fillStyle = m === played ? playedColour : palette.keyBlack;
+    ctx.fillRect(0, y(m + 0.5), BLACK_KEY_W, rowH);
+  }
+  if (rowH >= 7) {
+    ctx.font = `${Math.min(11, Math.round(rowH))}px system-ui, sans-serif`;
+    ctx.textAlign = 'right';
+    ctx.fillStyle = palette.keyLabel;
+    for (let m = first; m <= end; m++) {
+      if (pitchClass(m) === 0) ctx.fillText(`C${octaveOf(m)}`, KEYS_W - 4, y(m));
+    }
+    ctx.textAlign = 'left';
+  }
+  if (target) {
+    ctx.fillStyle = palette.target;
+    for (const m of target) {
+      ctx.beginPath();
+      ctx.arc(10, y(m), Math.max(2.5, Math.min(5, rowH * 0.35)), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
 }
 
 function drawCents(now) {
@@ -524,13 +602,13 @@ function drawCents(now) {
 
   // In-tune band
   ctx.fillStyle = palette.band;
-  ctx.fillRect(0, y(settings.tolerance), w, 2 * settings.tolerance * scale);
+  ctx.fillRect(KEYS_W, y(settings.tolerance), w - KEYS_W, 2 * settings.tolerance * scale);
 
   // Grid every 10 cents
   for (let c = -40; c <= 40; c += 10) {
     if (c === 0) continue;
     ctx.fillStyle = palette.grid;
-    ctx.fillRect(0, Math.round(y(c)), plotW, 1);
+    ctx.fillRect(KEYS_W, Math.round(y(c)), plotW - KEYS_W, 1);
   }
 
   // Filled deviation from the nearest note
@@ -546,18 +624,15 @@ function drawCents(now) {
   }
 
   ctx.fillStyle = palette.line;
-  ctx.fillRect(0, Math.round(mid), w, 1);
+  ctx.fillRect(KEYS_W, Math.round(mid), w - KEYS_W, 1);
 
-  // Labels last so the fill never hides them
+  // Cents labels sit in the gutter that lines up with the keyboard above
   ctx.font = '12px system-ui, sans-serif';
   ctx.textBaseline = 'middle';
-  for (const c of [-40, -20, 20, 40]) {
-    const label = c > 0 ? `+${c}` : `−${-c}`;
-    ctx.fillStyle = palette.plot;
-    ctx.fillRect(3, y(c) - 8, ctx.measureText(label).width + 6, 16);
-    ctx.fillStyle = palette.muted;
-    ctx.fillText(label, 6, y(c));
-  }
+  ctx.textAlign = 'right';
+  ctx.fillStyle = palette.muted;
+  for (const c of [-40, -20, 0, 20, 40]) ctx.fillText(c > 0 ? `+${c}` : c < 0 ? `−${-c}` : '0', KEYS_W - 8, y(c));
+  ctx.textAlign = 'left';
 
   const last = latest(now);
   if (last) {
@@ -682,6 +757,7 @@ function bindSetting(id, key, format, parse = Number) {
 }
 
 bindSetting('instrument', 'instrument', String, String);
+$('instrument').addEventListener('change', () => practice.instrumentChanged().then(() => redraw()));
 bindSetting('tuning', 'tuning', String, String);
 bindSetting('ref', 'ref', String, (v) => {
   const n = Number(v);
@@ -725,10 +801,14 @@ $('settingsBtn').addEventListener('click', () => {
   $('settingsBtn').setAttribute('aria-expanded', String(!panel.hidden));
 });
 document.addEventListener('keydown', (e) => {
-  if (e.code === 'Space' && !['INPUT', 'SELECT', 'BUTTON'].includes(e.target.tagName)) {
+  if (['INPUT', 'SELECT', 'BUTTON', 'TEXTAREA'].includes(e.target.tagName) || e.target.closest?.('dialog')) return;
+  if (e.code === 'Space') {
     e.preventDefault();
     if (audio) setPaused(!paused);
     else togglePlayback();
+  } else if (practice.active && (e.code === 'ArrowRight' || e.code === 'ArrowLeft')) {
+    e.preventDefault();
+    practice.step(e.code === 'ArrowRight' ? 1 : -1);
   }
 });
 
@@ -739,11 +819,31 @@ const redraw = () => {
   if (take) showTakeAt(Number($('scrub').value));
   else draw(performance.now() / 1000);
 };
-darkQuery.addEventListener('change', () => { readPalette(); redraw(); });
-new ResizeObserver(redraw).observe(document.querySelector('.charts'));
+darkQuery.addEventListener('change', () => { readPalette(); practice.rerender(); redraw(); });
 
+// ---------- modes ----------
+
+const practice = createPractice({
+  settings, saveSettings, centsColour, centsOff,
+  palette: () => palette,
+  onChange: () => redraw(),
+});
+
+async function setMode(mode) {
+  settings.mode = mode;
+  saveSettings();
+  $('modeTrace').setAttribute('aria-pressed', String(mode === 'trace'));
+  $('modePractice').setAttribute('aria-pressed', String(mode === 'practice'));
+  document.body.classList.toggle('practising', mode === 'practice');
+  await practice.show(mode === 'practice');
+  redraw();
+}
+$('modeTrace').addEventListener('click', () => setMode('trace'));
+$('modePractice').addEventListener('click', () => setMode('practice'));
+
+new ResizeObserver(redraw).observe(document.querySelector('.charts'));
 readPalette();
-draw(performance.now() / 1000);
+setMode(settings.mode === 'practice' ? 'practice' : 'trace');
 
 // ?demo starts the demo straight away (handy for a quick look, or for screenshots)
 if (new URLSearchParams(location.search).has('demo')) start(true);
