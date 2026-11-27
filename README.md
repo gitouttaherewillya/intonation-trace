@@ -3,7 +3,7 @@
 A real-time intonation display for violin, viola and cello practice. Play into your device's microphone and see:
 
 - **Tuner needle**: how far the current note is from the nearest note, moving left when flat and right when sharp, with the in-tune zone shaded green.
-- **Pitch trace**: your pitch over time beside a piano keyboard, with the open strings drawn as bold lines. It is green when in tune, red when flat and blue when sharp, and the ribbon gets thicker as you play louder. Each semitone has its own row: black keys fill their row, and white keys stretch to meet them, so the keys either side of B–C and E–F look a little different from a real keyboard. The key you are playing lights up in its intonation colour.
+- **Pitch trace**: your pitch over time beside a piano keyboard, with the open strings drawn as bold lines. It is green when in tune, red when flat and blue when sharp, and the ribbon gets thicker as you play louder. Each semitone has its own evenly spaced line. On the keyboard, black keys sit on their line and white keys stretch to meet them, so the keys either side of B–C and E–F look a little different from a real keyboard. The key you are playing lights up in its intonation colour.
 - **Cents chart**: the same deviation over time, from −50 to +50 cents, so you can see habits such as always landing flat on a particular note.
 
 Colours, the needle and the cents number follow the centre of your vibrato (averaged over about two cycles). The trace still shows the vibrato itself.

@@ -70,7 +70,7 @@ function readPalette() {
     plot: get('--plot'), ink: get('--ink'), muted: get('--muted'), grid: get('--grid'),
     line: get('--line'), band: get('--band'), flat: get('--flat'), sharp: get('--sharp'), tune: get('--tune'),
     accent: get('--accent'), target: get('--target'), keyWhite: get('--key-white'), keyBlack: get('--key-black'), keyEdge: get('--key-edge'),
-    keyLabel: get('--key-label'), rowAlt: get('--row-alt'),
+    keyLabel: get('--key-label'),
   };
   palette.inkRgb = hexToRgb(palette.ink);
   palette.flatRgb = hexToRgb(palette.flat);
@@ -486,17 +486,9 @@ function drawPitch(now) {
   ctx.clearRect(0, 0, w, h);
   ctx.textBaseline = 'middle';
 
-  // One row per semitone, lined up with the keyboard: black-key rows shaded, a line between each B and C
-  for (let m = Math.floor(lo); m <= Math.ceil(hi); m++) {
-    if (isBlack(m)) {
-      ctx.fillStyle = palette.rowAlt;
-      ctx.fillRect(KEYS_W, y(m + 0.5), w - KEYS_W, rowH);
-    }
-    if (pitchClass(m) === 0) {
-      ctx.fillStyle = palette.grid;
-      ctx.fillRect(KEYS_W, Math.round(y(m - 0.5)), w - KEYS_W, 1);
-    }
-  }
+  // An evenly spaced line at every semitone; the keyboard alongside shows which note each one is
+  ctx.fillStyle = palette.grid;
+  for (let m = Math.ceil(lo); m <= hi; m++) ctx.fillRect(KEYS_W, Math.round(y(m)), w - KEYS_W, 1);
 
   // The note practice mode is waiting for
   const target = practice.targetPitches();
