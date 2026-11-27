@@ -209,7 +209,6 @@ label.check input { width: 18px; height: 18px; margin: 0; accent-color: var(--ac
 .score-view svg { display: block; }
 .practice-msg { margin: 0; font-size: 14px; min-height: 0; }
 .practice-msg:empty { display: none; }
-body.practising #centsChart { display: none; }
 
 .add-dialog {
   width: min(640px, calc(100vw - 32px));
@@ -283,7 +282,6 @@ body.practising #centsChart { display: none; }
 }
 .mute[hidden] { display: none; }
 .mute[aria-pressed="true"] .icon-on, .mute[aria-pressed="false"] .icon-off { display: none; }
-#centsChart { flex: 2; }
 
 .overlay {
   position: fixed;

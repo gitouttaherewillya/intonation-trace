@@ -12,7 +12,6 @@ const STORAGE_KEY = 'intonation-trace-settings';
 const BUF_SIZE = 2048;
 const MAX_FREQ = 2600;
 const MIN_CLARITY = 0.8;
-const CENTS_RANGE = 50;
 const VIBRATO_WINDOW = 0.36; // s, about two vibrato cycles
 const ONSET_SETTLE = 0.045; // s, one analysis window
 const RIGHT_GUTTER = 92; // px kept free on the right of each chart for live labels
@@ -68,7 +67,7 @@ function readPalette() {
   const get = (name) => css.getPropertyValue(name).trim();
   palette = {
     plot: get('--plot'), ink: get('--ink'), muted: get('--muted'), grid: get('--grid'),
-    line: get('--line'), band: get('--band'), flat: get('--flat'), sharp: get('--sharp'), tune: get('--tune'),
+    line: get('--line'), flat: get('--flat'), sharp: get('--sharp'), tune: get('--tune'),
     accent: get('--accent'), target: get('--target'), keyWhite: get('--key-white'), keyBlack: get('--key-black'), keyEdge: get('--key-edge'),
     keyLabel: get('--key-label'),
   };
@@ -452,7 +451,6 @@ function setPaused(value) {
 // ---------- drawing ----------
 
 const pitchCanvas = $('pitchChart');
-const centsCanvas = $('centsChart');
 
 function fitCanvas(canvas) {
   const dpr = window.devicePixelRatio || 1;
@@ -472,7 +470,6 @@ const widthFor = (db) => 2 + 6 * Math.min(1, Math.max(0, (db - settings.gate) / 
 
 function draw(now) {
   drawPitch(now);
-  drawCents(now);
   updateReadout(now);
 }
 
@@ -582,57 +579,6 @@ function drawKeyboard(ctx, h, lo, hi, y, rowH, last, target) {
     }
   }
   ctx.restore();
-}
-
-function drawCents(now) {
-  const { ctx, w, h } = fitCanvas(centsCanvas);
-  const plotW = w - RIGHT_GUTTER;
-  const mid = h / 2;
-  const scale = (h / 2 - 8) / CENTS_RANGE;
-  const y = (c) => mid - Math.max(-CENTS_RANGE, Math.min(CENTS_RANGE, c)) * scale;
-  ctx.clearRect(0, 0, w, h);
-
-  // In-tune band
-  ctx.fillStyle = palette.band;
-  ctx.fillRect(KEYS_W, y(settings.tolerance), w - KEYS_W, 2 * settings.tolerance * scale);
-
-  // Grid every 10 cents
-  for (let c = -40; c <= 40; c += 10) {
-    if (c === 0) continue;
-    ctx.fillStyle = palette.grid;
-    ctx.fillRect(KEYS_W, Math.round(y(c)), plotW - KEYS_W, 1);
-  }
-
-  // Filled deviation from the nearest note
-  const sounding = (a, b) => a.midi !== null && b.midi !== null && b.t - a.t < 0.1;
-  for (const run of runs(now, sounding)) {
-    const xs = run.map((s) => xOf(s.t, now, plotW));
-    ctx.fillStyle = runGradient(ctx, run, xs);
-    ctx.beginPath();
-    ctx.moveTo(xs[0], mid);
-    run.forEach((s, i) => ctx.lineTo(xs[i], y(centsOff(s.midi))));
-    ctx.lineTo(xs[xs.length - 1], mid);
-    ctx.fill();
-  }
-
-  ctx.fillStyle = palette.line;
-  ctx.fillRect(KEYS_W, Math.round(mid), w - KEYS_W, 1);
-
-  // Cents labels sit in the gutter that lines up with the keyboard above
-  ctx.font = '12px system-ui, sans-serif';
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'right';
-  ctx.fillStyle = palette.muted;
-  for (const c of [-40, -20, 0, 20, 40]) ctx.fillText(c > 0 ? `+${c}` : c < 0 ? `−${-c}` : '0', KEYS_W - 8, y(c));
-  ctx.textAlign = 'left';
-
-  const last = latest(now);
-  if (last) {
-    const cents = centsOff(last.centre);
-    ctx.fillStyle = centsColour(cents);
-    ctx.font = '600 15px system-ui, sans-serif';
-    ctx.fillText(formatCents(cents), plotW + 10, y(cents));
-  }
 }
 
 // Index of the first sample at or after time t (history is in time order).

@@ -4,7 +4,6 @@ A real-time intonation display for violin, viola and cello practice. Play into y
 
 - **Tuner needle**: how far the current note is from the nearest note, moving left when flat and right when sharp, with the in-tune zone shaded green.
 - **Pitch trace**: your pitch over time beside a piano keyboard, with the open strings drawn as bold lines. It is green when in tune, red when flat and blue when sharp, and the ribbon gets thicker as you play louder. Each semitone has its own evenly spaced line. On the keyboard, black keys sit on their line and white keys stretch to meet them, so the keys either side of B–C and E–F look a little different from a real keyboard. The key you are playing lights up in its intonation colour.
-- **Cents chart**: the same deviation over time, from −50 to +50 cents, so you can see habits such as always landing flat on a particular note.
 
 Colours, the needle and the cents number follow the centre of your vibrato (averaged over about two cycles). The trace still shows the vibrato itself.
 
@@ -22,7 +21,7 @@ Open the GitHub Pages site, press **Start listening** and allow microphone acces
 - **Instrument** sets the open-string reference lines and the lowest pitch the detector looks for.
 - **A4** sets the reference pitch (e.g. 442).
 - **Pause** (or the space bar) freezes the display so you can look at a passage.
-- **Playback** (optional, off by default): tick *Record this session so I can play it back* on the start screen, or *Record sessions for playback* in Settings. A red **● Rec** badge shows while recording. Press **Stop** and a playback bar appears. Play it back to hear yourself with the trace and charts scrolling in sync, drag the slider to any moment, or **Save** the recording as an audio file. Recordings stay in your browser, are visible only to you, and are never uploaded. They are cleared when you close the page or record again, and ✕ discards one straight away.
+- **Playback** (optional, off by default): tick *Record this session so I can play it back* on the start screen, or *Record sessions for playback* in Settings. A red **● Rec** badge shows while recording. Press **Stop** and a playback bar appears. Play it back to hear yourself with the trace scrolling in sync, drag the slider to any moment, or **Save** the recording as an audio file. Recordings stay in your browser, are visible only to you, and are never uploaded. They are cleared when you close the page or record again, and ✕ discards one straight away.
 - **Settings**
   - *Open strings*: draw the string lines in pure 3:2 fifths tuned from the A string, which is how string players tune, or in equal temperament.
   - *Green (in-tune) zone*: how many cents either side of a note counts as in tune (default ±5, about the smallest difference most people can hear on a sustained note).
