@@ -386,24 +386,7 @@ body[data-mode="tune"] #player, body[data-mode="drone"] #player { display: none;
   border-radius: 8px;
   text-align: center;
 }
-.tune-strings { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
-.string-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 76px;
-  padding: 10px 14px;
-  border: 3px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
-  transition: transform 0.12s, border-color 0.12s;
-  font-variant-numeric: tabular-nums;
-}
-.string-card.on { transform: scale(1.08); }
-.string-name { font-size: 34px; font-weight: 650; line-height: 1.1; }
-.string-name sub, .drone-note sub { font-size: 0.42em; color: var(--muted); font-weight: 500; vertical-align: baseline; margin-left: 1px; }
-.string-freq { font-size: 13px; color: var(--muted); }
-.string-cents { font-size: 17px; font-weight: 600; min-height: 1.4em; }
+.drone-note sub { font-size: 0.42em; color: var(--muted); font-weight: 500; vertical-align: baseline; margin-left: 1px; }
 .tune-hint { margin: 0; font-size: 18px; font-weight: 600; min-height: 1.4em; }
 .tune-panel .hint { max-width: 34em; margin: 0; color: var(--muted); }
 
@@ -442,9 +425,44 @@ body[data-mode="drone"] #pitchChart { cursor: pointer; }
 .link { background: none; border: 0; padding: 0; min-height: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
 .other-tools { margin-top: 12px; }
 
-/* String cards are buttons that play their note */
-button.string-card { cursor: pointer; font: inherit; color: inherit; min-height: 0; }
-.string-card.sounding { box-shadow: 0 0 0 4px color-mix(in srgb, var(--target) 55%, transparent); }
 .listen { display: inline-flex; align-items: center; gap: 6px; }
 .listen[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 @media (max-width: 440px) { .listen .label { display: none; } }
+
+/* The instrument drawing in Tune mode */
+:root {
+  --wood: #c98a4b; --wood-dark: #8a5228; --ebony: #2b2724; --bone: #efe8da; --bridge: #e3c999;
+  --string: #b9b2a6; --tuner: #9a9a9a;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --wood: #8f5f35; --wood-dark: #5e3a1d; --ebony: #0f0e0d; --bone: #cfc7b8; --bridge: #b79c70;
+    --string: #8d887f; --tuner: #77777a;
+  }
+}
+:root[data-theme="dark"] {
+  --wood: #8f5f35; --wood-dark: #5e3a1d; --ebony: #0f0e0d; --bone: #cfc7b8; --bridge: #b79c70;
+  --string: #8d887f; --tuner: #77777a;
+}
+.tune-panel { min-height: 0; overflow: hidden; }
+.tune-strings { flex: 1 1 0; min-height: 200px; width: 100%; position: relative; }
+.headstock { position: absolute; inset: 0; width: 100%; height: 100%; }
+.headstock .wood { fill: var(--wood); }
+.headstock .wood-dark { fill: var(--wood-dark); }
+.headstock .grain { fill: none; stroke: var(--wood-dark); stroke-width: 2.5; stroke-linecap: round; }
+.headstock .ebony, .headstock .peg-shaft { fill: var(--ebony); }
+.headstock .bone { fill: var(--bone); }
+.headstock .bridge { fill: var(--bridge); }
+.headstock .string { fill: none; stroke: var(--string); stroke-linejoin: round; }
+.headstock .tuner { fill: var(--tuner); }
+.headstock .peg-head { fill: var(--ebony); stroke: var(--wood-dark); stroke-width: 1.5; }
+.headstock .peg { cursor: pointer; outline: none; }
+.headstock .peg-name { font: 650 30px system-ui, sans-serif; fill: var(--ink); }
+.headstock .peg-freq { font: 15px system-ui, sans-serif; fill: var(--muted); }
+/* The string being heard, with its peg and fine tuner, in its intonation colour */
+.headstock .string.on { stroke: var(--lit); stroke-width: 3.5; }
+.headstock .tuner.on { fill: var(--lit); }
+.headstock .peg.on .peg-head { fill: var(--lit); stroke: var(--lit); }
+.headstock .peg.on .peg-name { fill: var(--lit); }
+.headstock .peg.sounding .peg-head { stroke: var(--target); stroke-width: 6; }
+.headstock .peg:focus-visible .peg-head { stroke: var(--accent); stroke-width: 4; }

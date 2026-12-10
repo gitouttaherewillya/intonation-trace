@@ -886,20 +886,111 @@ $('droneOpen').addEventListener('click', () => setMode('drone'));
 
 const nearestString = (midi) => openStrings().reduce((a, b) => (Math.abs(b.midi - midi) < Math.abs(a.midi - midi) ? b : a));
 
-// One card per open string, showing its target; the string being heard lights up in its intonation colour.
+// The instrument drawn from the front, scroll at the top: pegbox, fingerboard, bridge and tailpiece with
+// fine tuners. The string being heard lights up, with its peg and fine tuner, in its intonation colour.
+// Pegs follow the usual layout: lowest string upper left, next lower left, next lower right, top string
+// upper right. Tapping a string's peg or label plays its pitch.
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const CX = 190;
+const PEGS = [{ side: -1, y: 96 }, { side: -1, y: 152 }, { side: 1, y: 152 }, { side: 1, y: 96 }];
+const NUT_Y = 202, BRIDGE_Y = 500, TUNER_Y = 556;
+const nutX = (i) => CX - 15 + i * 10;
+const bridgeX = (i) => CX - 24 + i * 16;
+const tunerX = (i) => CX - 18 + i * 12;
+
+function svgEl(tag, attrs, parent) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  parent?.append(el);
+  return el;
+}
+
+// Half of the body outline (left side, top to bottom) as cubic segments, mirrored for the right.
+const BODY_LEFT = [
+  [CX - 20, 318],
+  [[CX - 70, 320], [CX - 122, 342], [CX - 124, 398]],
+  [[CX - 126, 440], [CX - 96, 452], [CX - 88, 470]],
+  [[CX - 80, 488], [CX - 84, 504], [CX - 100, 518]],
+  [[CX - 132, 540], [CX - 146, 580], [CX - 146, 660]],
+];
+function bodyPath() {
+  const [start, ...segs] = BODY_LEFT;
+  const m = ([x, y]) => [2 * CX - x, y];
+  let d = `M${start} `;
+  for (const [c1, c2, end] of segs) d += `C${c1} ${c2} ${end} `;
+  d += `L${m(segs[segs.length - 1][2])} `;
+  // Back up the right side: each segment reversed and mirrored
+  const points = [start, ...segs.map((sg) => sg[2])];
+  for (let k = segs.length - 1; k >= 0; k--) {
+    const [c1, c2] = segs[k];
+    d += `C${m(c2)} ${m(c1)} ${m(points[k])} `;
+  }
+  return `${d}Z`;
+}
+
+function spiral() {
+  let d = '';
+  for (let a = 0; a <= Math.PI * 5; a += 0.2) {
+    const r = 22 - a * 1.25;
+    d += `${a ? 'L' : 'M'}${(CX + r * Math.cos(a - 1)).toFixed(1)},${(40 + r * Math.sin(a - 1)).toFixed(1)} `;
+  }
+  return d;
+}
+
 function buildStrings() {
   if (settings.mode !== 'tune') return;
-  $('tuneStrings').replaceChildren(...openStrings().map((s) => {
-    const card = document.createElement('button');
-    card.type = 'button';
-    card.className = 'string-card';
-    card.dataset.note = s.note;
-    card.title = `Hear ${NOTE_NAMES[pitchClass(s.note)]} (${s.freq.toFixed(1)} Hz)`;
-    card.addEventListener('click', () => playReference(s, card));
-    card.innerHTML = `<span class="string-name">${NOTE_NAMES[pitchClass(s.note)]}<sub>${octaveOf(s.note)}</sub></span><span class="string-freq">${s.freq.toFixed(1)} Hz</span><span class="string-cents"></span>`;
-    return card;
-  }));
+  const strings = openStrings();
+  const svg = svgEl('svg', { viewBox: '0 0 380 640', class: 'headstock', role: 'img', 'aria-label': `${settings.instrument[0].toUpperCase()}${settings.instrument.slice(1)} strings and pegs` });
+  svgEl('path', { d: bodyPath(), class: 'wood' }, svg);
+  // Scroll and pegbox
+  svgEl('circle', { cx: CX, cy: 40, r: 25, class: 'wood' }, svg);
+  svgEl('path', { d: spiral(), class: 'grain' }, svg);
+  svgEl('rect', { x: CX - 21, y: 58, width: 42, height: 148, rx: 10, class: 'wood-dark' }, svg);
+  svgEl('rect', { x: CX - 13, y: 68, width: 26, height: 130, rx: 6, class: 'ebony' }, svg);
+  // Fingerboard, bridge and tailpiece
+  svgEl('path', { d: `M${CX - 17},${NUT_Y} L${CX + 17},${NUT_Y} L${CX + 27},440 L${CX - 27},440 Z`, class: 'ebony' }, svg);
+  svgEl('rect', { x: CX - 18, y: NUT_Y - 3, width: 36, height: 5, rx: 2, class: 'bone' }, svg);
+  svgEl('path', { d: `M${CX - 38},${BRIDGE_Y + 5} Q${CX},${BRIDGE_Y - 8} ${CX + 38},${BRIDGE_Y + 5} L${CX + 34},${BRIDGE_Y + 9} L${CX - 34},${BRIDGE_Y + 9} Z`, class: 'bridge' }, svg);
+  svgEl('path', { d: `M${CX - 28},532 Q${CX},526 ${CX + 28},532 L${CX + 18},640 L${CX - 18},640 Z`, class: 'ebony' }, svg);
+
+  strings.forEach((s, i) => {
+    const peg = PEGS[i];
+    const g = svgEl('g', { class: 'peg', 'data-note': s.note, tabindex: 0, role: 'button', 'aria-label': `Hear ${NOTE_NAMES[pitchClass(s.note)]} string, ${s.freq.toFixed(1)} Hz` }, svg);
+    // Peg: shaft through the pegbox, collar and thumb grip outside it
+    svgEl('rect', { x: CX - 13, y: peg.y - 3, width: 26, height: 6, class: 'peg-shaft' }, svg);
+    const outer = CX + peg.side * 21;
+    svgEl('rect', { x: Math.min(outer, outer + peg.side * 40), y: peg.y - 5, width: 40, height: 10, rx: 3, class: 'ebony' }, g);
+    svgEl('circle', { cx: CX + peg.side * 62, cy: peg.y, r: 7, class: 'ebony' }, g);
+    svgEl('ellipse', { cx: CX + peg.side * 78, cy: peg.y, rx: 13, ry: 21, class: 'peg-head' }, g);
+    // Label beside the peg
+    const anchor = peg.side < 0 ? 'end' : 'start';
+    const lx = CX + peg.side * 98;
+    const name = svgEl('text', { x: lx, y: peg.y + 2, 'text-anchor': anchor, class: 'peg-name' }, g);
+    name.textContent = `${NOTE_NAMES[pitchClass(s.note)]}${octaveOf(s.note)}`;
+    const freq = svgEl('text', { x: lx, y: peg.y + 22, 'text-anchor': anchor, class: 'peg-freq' }, g);
+    freq.textContent = `${s.freq.toFixed(1)} Hz`;
+    // A generous invisible tap target over the peg and its label
+    svgEl('rect', { x: peg.side < 0 ? 0 : CX + 21, y: peg.y - 27, width: CX - 21, height: 54, fill: 'transparent' }, g);
+    g.addEventListener('click', () => playReference(s, g));
+    g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); playReference(s, g); } });
+  });
+
+  // Strings (drawn after the pegs' shafts so they run over them), then the fine tuners
+  strings.forEach((s, i) => {
+    const peg = PEGS[i];
+    const end = CX + (nutX(i) - CX) * 0.5;
+    svgEl('polyline', {
+      points: `${tunerX(i)},${TUNER_Y} ${bridgeX(i)},${BRIDGE_Y} ${nutX(i)},${NUT_Y} ${end},${peg.y}`,
+      class: 'string', 'data-note': s.note, 'stroke-width': (2.3 - i * 0.4).toFixed(2),
+    }, svg);
+  });
+  strings.forEach((s, i) => {
+    svgEl('circle', { cx: tunerX(i), cy: TUNER_Y + 6, r: 5, class: 'tuner', 'data-note': s.note }, svg);
+    svgEl('rect', { x: tunerX(i) - 1.5, y: TUNER_Y + 10, width: 3, height: 22, rx: 1.5, class: 'tuner', 'data-note': s.note }, svg);
+  });
+  $('tuneStrings').replaceChildren(svg);
   for (const b of document.querySelectorAll('[data-strings]')) b.setAttribute('aria-checked', String(b.dataset.strings === settings.tuning));
+  stringsShown = null;
   showStrings(null, 0);
 }
 let stringsShown = '';
@@ -907,17 +998,16 @@ function showStrings(s, cents) {
   const state = s ? `${s.note}:${Math.round(cents)}` : '';
   if (state === stringsShown) return;
   stringsShown = state;
-  for (const card of $('tuneStrings').children) {
-    const on = s && Number(card.dataset.note) === s.note;
-    card.classList.toggle('on', Boolean(on));
-    card.style.borderColor = on ? centsColour(cents) : '';
-    card.querySelector('.string-cents').textContent = on ? `${formatCents(cents)}¢` : '';
-    card.querySelector('.string-cents').style.color = on ? centsColour(cents) : '';
+  const colour = s ? centsColour(cents) : '';
+  for (const el of $('tuneStrings').querySelectorAll('[data-note]')) {
+    const on = Boolean(s) && Number(el.dataset.note) === s.note;
+    el.classList.toggle('on', on);
+    el.style.setProperty('--lit', on ? colour : '');
   }
-  $('tuneHint').textContent = !s ? 'Play an open string, or tap one to hear it.'
+  $('tuneHint').textContent = !s ? 'Play an open string, or tap a peg to hear it.'
     : Math.abs(cents) <= settings.tolerance ? `${NOTE_NAMES[pitchClass(s.note)]} is in tune.`
     : cents < 0 ? `${NOTE_NAMES[pitchClass(s.note)]} is flat: tune up.` : `${NOTE_NAMES[pitchClass(s.note)]} is sharp: tune down.`;
-  $('tuneHint').style.color = s ? centsColour(cents) : '';
+  $('tuneHint').style.color = s ? colour : '';
 }
 for (const b of document.querySelectorAll('[data-strings]')) b.addEventListener('click', () => {
   settings.tuning = b.dataset.strings;
@@ -933,8 +1023,9 @@ $('instrument').addEventListener('change', () => { buildStrings(); showDrone(); 
 // Tapping a string card plays its pitch for a few seconds, to tune by ear against.
 const REFERENCE_SECONDS = 4;
 let reference = null;
-function playReference(s, card) {
+function playReference(s, peg) {
   reference?.stop();
+  const card = peg;
   card.classList.add('sounding');
   reference = playSequence([{ freqs: [s.freq], start: 0, dur: REFERENCE_SECONDS }], {
     instrument: settings.instrument,

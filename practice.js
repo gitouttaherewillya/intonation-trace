@@ -95,6 +95,9 @@ export function createPractice({ settings, saveSettings, palette, centsColour, c
     if (drawn) Object.assign($('score').style, { overflow: 'visible', width: `${drawn.width}px`, height: `${drawn.height}px` });
     targets = readTargets(tune);
     pieceKey = keyOf(tune);
+    scoreBpm = tune.metaText?.tempo ? Math.round(tune.getBpm()) : DEFAULT_BPM;
+    if (fresh) chosenBpm = null; // each piece starts at its own tempo
+    showTempo();
     const [lo, hi] = range();
     targets.forEach((t, i) => {
       t.skip = t.pitches.every((p) => p < lo || p > hi);
@@ -277,18 +280,51 @@ export function createPractice({ settings, saveSettings, palette, centsColour, c
   // ---------- listening to the piece ----------
 
   const DEFAULT_BPM = 72;
+  // Metronome markings, for the tempo list and − / + steps
+  const MARKINGS = [40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 63, 66, 69, 72, 76, 80, 84, 88, 92, 96, 100, 104, 108, 112, 116, 120, 126, 132, 138, 144, 152, 160, 168, 176, 184, 192, 200, 208];
+  let scoreBpm = DEFAULT_BPM; // the piece's own tempo (its Q: line), or the default
+  let chosenBpm = null;       // set by the player; null means the score's tempo
+  const bpm = () => chosenBpm ?? scoreBpm;
+
+  function showTempo() {
+    $('tempoLabel').textContent = `${bpm()} bpm`;
+    const marks = [...new Set([...MARKINGS, scoreBpm])].sort((a, b) => a - b);
+    $('tempoSelect').replaceChildren(
+      new Option(`Score tempo (${scoreBpm} bpm)`, ''),
+      ...marks.map((m) => new Option(`${m} bpm`, m)),
+    );
+    $('tempoSelect').value = chosenBpm === null ? '' : String(chosenBpm);
+    $('tempoReset').hidden = chosenBpm === null;
+  }
+
+  // A new tempo applies straight away: playback restarts from the note it had reached.
+  function setTempo(value) {
+    chosenBpm = value === null || value === scoreBpm ? null : value;
+    showTempo();
+    if (playback) {
+      const at = playback.from + Math.max(0, playback.at);
+      stopListening();
+      listen(at);
+    }
+  }
+
+  function stepTempo(delta) {
+    const marks = [...new Set([...MARKINGS, scoreBpm])].sort((a, b) => a - b);
+    const now = bpm();
+    const next = delta > 0 ? marks.find((m) => m > now) : [...marks].reverse().find((m) => m < now);
+    if (next) setTempo(next);
+  }
 
   // Plays the piece from the current note (or from the top once finished) in the string voice, in the
   // chosen intonation, with the gold cursor following. Rests and note lengths come from the score.
-  function listen() {
-    if (playback) {
-      stopListening();
-      return;
-    }
+  function toggleListen() {
+    if (playback) stopListening();
+    else listen();
+  }
+
+  function listen(from = finished() ? 0 : index) {
     if (!targets.length) return;
-    const from = finished() ? 0 : index;
-    const bpm = tune.metaText?.tempo ? tune.getBpm() : DEFAULT_BPM;
-    const perWhole = 60 / bpm / tune.getBeatLength(); // seconds per whole note
+    const perWhole = 60 / bpm() / tune.getBeatLength(); // seconds per whole note
     const t0 = targets[from].start;
     const notes = targets.slice(from).map((t) => ({
       freqs: t.pitches.map((p, i) => soundOf(p, t.fifths[i])),
@@ -419,7 +455,11 @@ Rules:
 
   $('pieceSelect').addEventListener('change', () => choose(allPieces().find((p) => p.id === $('pieceSelect').value)));
   $('restartPiece').addEventListener('click', () => { stopListening(); restart(); });
-  $('listenPiece').addEventListener('click', listen);
+  $('listenPiece').addEventListener('click', toggleListen);
+  $('tempoDown').addEventListener('click', () => stepTempo(-1));
+  $('tempoUp').addEventListener('click', () => stepTempo(1));
+  $('tempoSelect').addEventListener('change', () => setTempo($('tempoSelect').value ? Number($('tempoSelect').value) : null));
+  $('tempoReset').addEventListener('click', () => setTempo(null));
   $('prevNote').addEventListener('click', () => step(-1));
   $('skipNote').addEventListener('click', () => step(1));
   $('addPiece').addEventListener('click', openDialog);
