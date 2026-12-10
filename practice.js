@@ -1,5 +1,6 @@
 // Practice mode: a piece scrolls past as sheet music and waits for each note to be played.
 import { LIBRARY } from './pieces.js';
+import { playSequence } from './voice.js';
 import { RANGES, abcName, keyOf, loadAbcjs, noteCount, noteName, oneLine, readTargets } from './score.js';
 
 const HOLD = 0.09;          // s a note must be heard, settled, before it counts
@@ -16,13 +17,14 @@ function saveUserPieces(pieces) {
   try { localStorage.setItem(USER_KEY, JSON.stringify(pieces)); } catch { /* storage unavailable */ }
 }
 
-export function createPractice({ settings, saveSettings, palette, centsColour, centsOff, onChange }) {
+export function createPractice({ settings, saveSettings, palette, centsColour, centsOff, onChange, soundOf, voiceOptions }) {
   let userPieces = loadUserPieces();
   let piece = null;
   let tune = null;
   let pieceKey = null; // { tonic, minor } from the score's K: line
   let targets = [];  // { pitches, duration, elem, skip, result: { sum, n } | null, missed }
   let index = 0;
+  let playback = null; // { seq, from, raf } while Listen plays the piece
   let lastHit = null;    // the target most recently played, still collecting its intonation
   let armed = true;      // false until a repeated note has been re-articulated
   let matchSince = null;
@@ -57,6 +59,7 @@ export function createPractice({ settings, saveSettings, palette, centsColour, c
   }
 
   async function choose(p) {
+    stopListening();
     piece = p;
     settings.piece = p.id;
     saveSettings();
@@ -145,7 +148,7 @@ export function createPractice({ settings, saveSettings, palette, centsColour, c
 
   // Called every analysis frame while listening, with the newest pitch sample.
   function update(sample) {
-    if (!visible || !targets.length) return;
+    if (!visible || !targets.length || playback) return; // the microphone would only hear the playback
     const playing = sample && sample.midi !== null ? Math.round(sample.midi) : null;
 
     // Keep collecting the intonation of the note just played for as long as it sounds
@@ -189,6 +192,7 @@ export function createPractice({ settings, saveSettings, palette, centsColour, c
   }
 
   function jumpTo(abcelem) {
+    stopListening();
     const i = targets.findIndex((t) => t.elem?.startChar === abcelem.startChar);
     if (i < 0 || targets[i].skip) return;
     index = i;
@@ -202,6 +206,7 @@ export function createPractice({ settings, saveSettings, palette, centsColour, c
   }
 
   function step(delta) {
+    stopListening();
     if (!targets.length) return;
     if (delta > 0 && !finished()) {
       advance(false);
@@ -246,9 +251,9 @@ export function createPractice({ settings, saveSettings, palette, centsColour, c
     drawCursor();
   }
 
-  function drawCursor() {
+  function drawCursor(at = finished() ? -1 : index) {
     document.getElementById('scoreCursor')?.remove();
-    const g = !finished() && targets[index]?.elem?.abselem?.elemset?.[0];
+    const g = targets[at]?.elem?.abselem?.elemset?.[0];
     const svg = g?.ownerSVGElement;
     if (!svg) return;
     const box = g.getBBox();
@@ -261,12 +266,67 @@ export function createPractice({ settings, saveSettings, palette, centsColour, c
     svg.insertBefore(rect, svg.firstChild);
   }
 
-  function scrollToCurrent(smooth) {
-    const g = targets[Math.min(index, targets.length - 1)]?.elem?.abselem?.elemset?.[0];
+  function scrollToCurrent(smooth, at = Math.min(index, targets.length - 1)) {
+    const g = targets[at]?.elem?.abselem?.elemset?.[0];
     if (!g) return;
     const view = $('scoreView');
     const x = g.getBoundingClientRect().left - view.getBoundingClientRect().left + view.scrollLeft;
     view.scrollTo({ left: Math.max(0, x - view.clientWidth * 0.3), behavior: smooth ? 'smooth' : 'auto' });
+  }
+
+  // ---------- listening to the piece ----------
+
+  const DEFAULT_BPM = 72;
+
+  // Plays the piece from the current note (or from the top once finished) in the string voice, in the
+  // chosen intonation, with the gold cursor following. Rests and note lengths come from the score.
+  function listen() {
+    if (playback) {
+      stopListening();
+      return;
+    }
+    if (!targets.length) return;
+    const from = finished() ? 0 : index;
+    const bpm = tune.metaText?.tempo ? tune.getBpm() : DEFAULT_BPM;
+    const perWhole = 60 / bpm / tune.getBeatLength(); // seconds per whole note
+    const t0 = targets[from].start;
+    const notes = targets.slice(from).map((t) => ({
+      freqs: t.pitches.map((p, i) => soundOf(p, t.fifths[i])),
+      start: (t.start - t0) * perWhole,
+      dur: t.duration * perWhole,
+    }));
+    const seq = playSequence(notes, { ...voiceOptions(), onEnd: () => stopListening() });
+    playback = { seq, from, notes, at: -1 };
+    showListen();
+    const follow = () => {
+      if (!playback) return;
+      const now = seq.now();
+      let i = playback.at < 0 ? 0 : playback.at;
+      while (i + 1 < notes.length && notes[i + 1].start <= now) i++;
+      if (now >= 0 && i !== playback.at) {
+        playback.at = i;
+        drawCursor(from + i);
+        scrollToCurrent(true, from + i);
+      }
+      playback.raf = requestAnimationFrame(follow);
+    };
+    follow();
+  }
+
+  function stopListening() {
+    if (!playback) return;
+    const p = playback;
+    playback = null;
+    cancelAnimationFrame(p.raf);
+    p.seq.stop();
+    drawCursor();
+    scrollToCurrent(true);
+    showListen();
+  }
+
+  function showListen() {
+    $('listenPiece').setAttribute('aria-pressed', String(Boolean(playback)));
+    $('listenPiece').querySelector('.label').textContent = playback ? 'Stop' : 'Listen';
   }
 
   // ---------- adding your own ----------
@@ -358,7 +418,8 @@ Rules:
   }
 
   $('pieceSelect').addEventListener('change', () => choose(allPieces().find((p) => p.id === $('pieceSelect').value)));
-  $('restartPiece').addEventListener('click', restart);
+  $('restartPiece').addEventListener('click', () => { stopListening(); restart(); });
+  $('listenPiece').addEventListener('click', listen);
   $('prevNote').addEventListener('click', () => step(-1));
   $('skipNote').addEventListener('click', () => step(1));
   $('addPiece').addEventListener('click', openDialog);
@@ -385,6 +446,7 @@ Rules:
 
   return {
     async show(on) {
+      if (!on) stopListening();
       visible = on;
       $('practice').hidden = !on;
       if (on && !piece) await choose(fillPicker());

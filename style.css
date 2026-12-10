@@ -441,3 +441,10 @@ body[data-mode="drone"] #pitchChart { cursor: pointer; }
 
 .link { background: none; border: 0; padding: 0; min-height: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
 .other-tools { margin-top: 12px; }
+
+/* String cards are buttons that play their note */
+button.string-card { cursor: pointer; font: inherit; color: inherit; min-height: 0; }
+.string-card.sounding { box-shadow: 0 0 0 4px color-mix(in srgb, var(--target) 55%, transparent); }
+.listen { display: inline-flex; align-items: center; gap: 6px; }
+.listen[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+@media (max-width: 440px) { .listen .label { display: none; } }

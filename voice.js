@@ -38,3 +38,49 @@ function roomImpulse(ctx, seconds = 1.8) {
   }
   return ir;
 }
+
+// Plays a sequence of notes once: [{ freqs: [Hz, ...], start: s, dur: s }], times from now.
+// Returns { now(): seconds since the first note, stop() }; onEnd runs when it finishes or is stopped.
+export function playSequence(notes, { instrument, lowestFreq, onEnd = () => {} }) {
+  const ctx = new AudioContext();
+  const body = createBody(ctx, instrument, lowestFreq);
+  const t0 = ctx.currentTime + 0.12;
+  // One shared vibrato, faded in on each longer note through its own depth
+  const lfo = new OscillatorNode(ctx, { frequency: 5.5 });
+  lfo.start(t0);
+  for (const n of notes) {
+    const start = t0 + n.start;
+    const end = start + Math.max(0.12, n.dur);
+    for (const freq of n.freqs) {
+      const osc = new OscillatorNode(ctx, { type: 'sawtooth', frequency: freq });
+      const env = new GainNode(ctx, { gain: 0 });
+      const level = 0.24 / Math.sqrt(n.freqs.length);
+      env.gain.setTargetAtTime(level, start, 0.03);
+      env.gain.setTargetAtTime(level * 0.8, start + 0.15, 0.2);
+      env.gain.setTargetAtTime(0, end - 0.08, 0.025);
+      if (n.dur > 0.6) {
+        const depth = new GainNode(ctx, { gain: 0 });
+        depth.gain.setValueAtTime(0, start + 0.25);
+        depth.gain.linearRampToValueAtTime(10, start + Math.min(0.8, n.dur - 0.1));
+        lfo.connect(depth).connect(osc.detune);
+      }
+      osc.connect(env).connect(body.input);
+      osc.start(start);
+      osc.stop(end + 0.3);
+    }
+  }
+  body.out.gain.value = 0.7;
+  const total = notes.reduce((m, n) => Math.max(m, n.start + n.dur), 0);
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    clearTimeout(timer);
+    body.out.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
+    setTimeout(() => ctx.close().catch(() => {}), 400);
+    onEnd();
+  };
+  const timer = setTimeout(finish, (total + 0.8) * 1000);
+  ctx.resume();
+  return { now: () => ctx.currentTime - t0, stop: finish };
+}

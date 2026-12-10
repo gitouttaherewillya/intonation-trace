@@ -53,7 +53,7 @@ The demo plays in whichever system is selected. The pitch chart's lines stay eve
 
 ## Tune
 
-Choose **Tune** (or *tune your strings* on the start screen) and play an open string. The app finds the nearest string and shows its name, the needle and the cents for that string only. A row of cards shows each string's target pitch, and the one you are playing lights up with *in tune*, *flat: tune up* or *sharp: tune down*.
+Choose **Tune** (or *tune your strings* on the start screen) and play an open string. The app finds the nearest string and shows its name, the needle and the cents for that string only. A row of cards shows each string's target pitch, and the one you are playing lights up with *in tune*, *flat: tune up* or *sharp: tune down*. Tap a card to hear that string's pitch for four seconds, to tune by ear against.
 
 Strings are tuned in **pure fifths** by default: A at your A4 and each other string a beatless 3:2 fifth from its neighbour, the way string players tune (on a violin, G 195.6, D 293.3, A 440, E 660). These are also the pitches Pythagorean intonation is built on. Choose **Equal** to match a piano instead. This is the same setting as *Open strings* in Settings.
 
@@ -72,6 +72,7 @@ The drone uses the demo's string sound. Its notes are tuned as the open strings 
 
 Choose **Practise a piece**, pick something from the list and start listening. A gold band marks the note to play, and the same note is highlighted on the keyboard and pitch chart. The score waits until it hears that note held steadily (about a tenth of a second) and then moves on. There is no tempo, so take each note at your own pace. A repeated note needs a fresh bow stroke (a change of note, a lift, or a re-attack).
 
+- **♫ Listen** plays the piece from the current note in the demo's string voice, with the gold cursor following, so you can hear how it goes. It uses the tempo in the score's `Q:` line, or 72 beats a minute if there isn't one, and plays in the chosen intonation system. Your place in the piece doesn't change, and the score ignores the microphone while it plays. Press **Stop** to end it early.
 - **◀ / ▶** (or the arrow keys) go back a note or skip one if you get stuck. You can also tap a note on the score to jump to it.
 - **Restart** starts the piece again. At the end you get a summary of how many notes were in the green zone.
 - Notes outside the instrument's range are greyed out and skipped automatically.

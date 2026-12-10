@@ -1,6 +1,6 @@
 import { createDetector } from './pitch.js';
 import { createPractice } from './practice.js';
-import { createBody } from './voice.js';
+import { createBody, playSequence } from './voice.js';
 import { createDrone } from './drone.js';
 import { ALL_KEYS, SYSTEMS, SYSTEM_NAMES, fifthsInKey, keyFor, keyName, keyValue, offset, parseKey, pitchClassOf, spell } from './intonation.js';
 
@@ -850,6 +850,9 @@ darkQuery.addEventListener('change', () => { readPalette(); practice.rerender();
 const practice = createPractice({
   settings, saveSettings, centsColour, centsOff,
   palette: () => palette,
+  // Listen plays each note where the chosen intonation system puts it
+  soundOf: (midi, fifths) => midiToFreq(midi + offset(settings.system, currentKey(), pitchClass(midi), fifths) / 100),
+  voiceOptions: () => ({ instrument: settings.instrument, lowestFreq: openStrings()[0].freq }),
   onChange: () => { showIntonation(); redraw(); },
 });
 
@@ -887,9 +890,12 @@ const nearestString = (midi) => openStrings().reduce((a, b) => (Math.abs(b.midi 
 function buildStrings() {
   if (settings.mode !== 'tune') return;
   $('tuneStrings').replaceChildren(...openStrings().map((s) => {
-    const card = document.createElement('div');
+    const card = document.createElement('button');
+    card.type = 'button';
     card.className = 'string-card';
     card.dataset.note = s.note;
+    card.title = `Hear ${NOTE_NAMES[pitchClass(s.note)]} (${s.freq.toFixed(1)} Hz)`;
+    card.addEventListener('click', () => playReference(s, card));
     card.innerHTML = `<span class="string-name">${NOTE_NAMES[pitchClass(s.note)]}<sub>${octaveOf(s.note)}</sub></span><span class="string-freq">${s.freq.toFixed(1)} Hz</span><span class="string-cents"></span>`;
     return card;
   }));
@@ -908,7 +914,7 @@ function showStrings(s, cents) {
     card.querySelector('.string-cents').textContent = on ? `${formatCents(cents)}¢` : '';
     card.querySelector('.string-cents').style.color = on ? centsColour(cents) : '';
   }
-  $('tuneHint').textContent = !s ? 'Play an open string.'
+  $('tuneHint').textContent = !s ? 'Play an open string, or tap one to hear it.'
     : Math.abs(cents) <= settings.tolerance ? `${NOTE_NAMES[pitchClass(s.note)]} is in tune.`
     : cents < 0 ? `${NOTE_NAMES[pitchClass(s.note)]} is flat: tune up.` : `${NOTE_NAMES[pitchClass(s.note)]} is sharp: tune down.`;
   $('tuneHint').style.color = s ? centsColour(cents) : '';
@@ -923,6 +929,19 @@ for (const b of document.querySelectorAll('[data-strings]')) b.addEventListener(
 });
 $('tuning').addEventListener('change', () => buildStrings());
 $('instrument').addEventListener('change', () => { buildStrings(); showDrone(); });
+
+// Tapping a string card plays its pitch for a few seconds, to tune by ear against.
+const REFERENCE_SECONDS = 4;
+let reference = null;
+function playReference(s, card) {
+  reference?.stop();
+  card.classList.add('sounding');
+  reference = playSequence([{ freqs: [s.freq], start: 0, dur: REFERENCE_SECONDS }], {
+    instrument: settings.instrument,
+    lowestFreq: openStrings()[0].freq,
+    onEnd: () => card.classList.remove('sounding'),
+  });
+}
 
 // ---------- drone ----------
 
