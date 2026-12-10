@@ -387,7 +387,8 @@ body[data-mode="tune"] #player, body[data-mode="drone"] #player { display: none;
   text-align: center;
 }
 .drone-note sub { font-size: 0.42em; color: var(--muted); font-weight: 500; vertical-align: baseline; margin-left: 1px; }
-.tune-hint { margin: 0; font-size: 18px; font-weight: 600; min-height: 1.4em; }
+/* Always two lines tall, so a message that wraps never moves the drawing */
+.tune-hint { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.35; height: 2.7em; display: flex; align-items: center; justify-content: center; }
 .tune-panel .hint { max-width: 34em; margin: 0; color: var(--muted); }
 
 /* The drone's controls sit over the chart, beside the (wider) keyboard */

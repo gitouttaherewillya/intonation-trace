@@ -640,9 +640,16 @@ function formatCents(cents) {
 }
 
 let needleCents = 0;
+// In Tune mode the last reading stays up for a moment after the note stops, since a plucked
+// string dies away before there is time to read it.
+const TUNE_HOLD = 2.5; // s
+let tuneHeldAt = -Infinity;
+
 function updateReadout(now) {
   const last = latest(now);
-  $('tuner').classList.toggle('idle', !last);
+  if (last && settings.mode === 'tune') tuneHeldAt = now;
+  const held = !last && settings.mode === 'tune' && now - tuneHeldAt < TUNE_HOLD && now >= tuneHeldAt;
+  $('tuner').classList.toggle('idle', !last && !held);
   $('zone').style.left = `${50 - settings.tolerance}%`;
   $('zone').style.width = `${2 * settings.tolerance}%`;
   if (last && settings.mode === 'tune') {
@@ -670,7 +677,7 @@ function updateReadout(now) {
     $('cents').style.color = centsColour(cents);
     $('freq').textContent = `${midiToFreq(last.midi).toFixed(1)} Hz`;
     showTicks(m);
-  } else if (!paused) {
+  } else if (!paused && !held) {
     if (settings.mode === 'tune') showStrings(null, 0);
     $('noteName').textContent = '–';
     $('noteOct').textContent = '';
@@ -1004,7 +1011,7 @@ function showStrings(s, cents) {
     el.classList.toggle('on', on);
     el.style.setProperty('--lit', on ? colour : '');
   }
-  $('tuneHint').textContent = !s ? 'Play an open string, or tap a peg to hear it.'
+  $('tuneHint').textContent = !s ? 'Play a string, or tap a peg to hear it.'
     : Math.abs(cents) <= settings.tolerance ? `${NOTE_NAMES[pitchClass(s.note)]} is in tune.`
     : cents < 0 ? `${NOTE_NAMES[pitchClass(s.note)]} is flat: tune up.` : `${NOTE_NAMES[pitchClass(s.note)]} is sharp: tune down.`;
   $('tuneHint').style.color = s ? colour : '';
