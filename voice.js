@@ -1,0 +1,40 @@
+// The synthesised string sound shared by the demo and the drone. A bowed string vibrates close to a
+// sawtooth; the speakers hear it through filters standing in for the instrument's body resonances,
+// plus a little room reverb.
+
+const BODY_SCALE = { violin: 1, viola: 0.8, cello: 0.45 };
+
+// Body filters, reverb and a master gain (which starts silent) to the speakers.
+// Connect tones to `input`; set `out.gain` for volume.
+export function createBody(ctx, instrument, lowestFreq) {
+  const k = BODY_SCALE[instrument] ?? 1;
+  const filters = [
+    ['highpass', lowestFreq * 0.7, 0.7, 0],
+    ['peaking', 280 * k, 2, 5],
+    ['peaking', 500 * k, 3, 4],
+    ['peaking', 2600 * k, 1.2, 4],
+    ['lowpass', 4500 * Math.sqrt(k), 0.5, 0],
+    ['lowpass', 4500 * Math.sqrt(k), 0.5, 0],
+  ].map(([type, frequency, Q, gain]) => new BiquadFilterNode(ctx, { type, frequency, Q, gain }));
+  filters.reduce((prev, f) => prev.connect(f));
+  const body = filters[filters.length - 1];
+
+  const out = ctx.createGain();
+  out.gain.value = 0;
+  const reverb = new ConvolverNode(ctx, { buffer: roomImpulse(ctx) });
+  const wet = new GainNode(ctx, { gain: 0.35 });
+  body.connect(out);
+  body.connect(reverb).connect(wet).connect(out);
+  out.connect(ctx.destination);
+  return { input: filters[0], out };
+}
+
+function roomImpulse(ctx, seconds = 1.8) {
+  const len = Math.floor(ctx.sampleRate * seconds);
+  const ir = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const data = ir.getChannelData(ch);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 4;
+  }
+  return ir;
+}

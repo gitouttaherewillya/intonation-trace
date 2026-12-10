@@ -68,7 +68,9 @@
 
   <nav class="modes" aria-label="Mode">
     <button id="modeTrace" type="button" aria-pressed="true">Free play</button>
-    <button id="modePractice" type="button" aria-pressed="false">Practise a piece</button>
+    <button id="modePractice" type="button" aria-pressed="false"><span class="long">Practise a piece</span><span class="short">Practise</span></button>
+    <button id="modeTune" type="button" aria-pressed="false">Tune</button>
+    <button id="modeDrone" type="button" aria-pressed="false">Drone</button>
     <span class="spacer"></span>
     <div class="intonation">
       <div class="seg" role="radiogroup" aria-label="Intonation system" title="Which tuning notes are judged against">
@@ -113,6 +115,47 @@
 
   <main class="charts">
     <canvas id="pitchChart" aria-label="Pitch over time, with open strings as reference lines"></canvas>
+    <section id="tunePanel" class="tune-panel" aria-label="Tune your strings">
+      <div id="tuneStrings" class="tune-strings"></div>
+      <p id="tuneHint" class="tune-hint" role="status">Play an open string.</p>
+      <div class="seg" role="radiogroup" aria-label="Tune the strings to">
+        <button type="button" role="radio" data-strings="pure" title="A at your reference pitch and each string a pure 3:2 fifth from the next, the way string players tune">Pure fifths</button>
+        <button type="button" role="radio" data-strings="equal" title="Equal temperament, as on a piano">Equal</button>
+      </div>
+      <p class="small hint">Pure fifths tunes A to your A4 and each other string a beatless 3:2 fifth from its neighbour, the way string players tune. Equal matches a piano.</p>
+    </section>
+    <section id="dronePanel" class="drone-panel" aria-label="Drone">
+      <div class="drone-now">
+        <span class="drone-note"><span id="droneName">D</span><sub id="droneOct">4</sub></span>
+        <span id="droneFreq" class="drone-freq"></span>
+      </div>
+      <div class="drone-row">
+        <span class="drone-label">Note</span>
+        <div class="key-step">
+          <button id="droneDown" type="button" aria-label="Note down a semitone" title="Down a semitone">−</button>
+          <label class="key-name"><span id="droneNoteLabel">D4</span><select id="droneNoteSelect" aria-label="Drone note"></select></label>
+          <button id="droneUp" type="button" aria-label="Note up a semitone" title="Up a semitone">+</button>
+        </div>
+      </div>
+      <div class="drone-row">
+        <span class="drone-label">Strings</span>
+        <div id="droneStringBtns" class="drone-strings"></div>
+      </div>
+      <div class="drone-row">
+        <span class="drone-label">Length</span>
+        <div class="key-step">
+          <button id="droneLess" type="button" aria-label="Shorter" title="Shorter">−</button>
+          <label class="key-name"><span id="droneMinutesLabel">6 min</span><select id="droneMinutesSelect" aria-label="Drone length"></select></label>
+          <button id="droneMore" type="button" aria-label="Longer" title="Longer">+</button>
+        </div>
+      </div>
+      <label class="check"><input id="droneFifth" type="checkbox"> Add a pure fifth above</label>
+      <div class="drone-row">
+        <button id="droneGo" class="primary drone-go" type="button">Play drone</button>
+        <span id="droneLeft" class="drone-left" hidden></span>
+      </div>
+      <p class="small hint">Or tap a key on the keyboard. Tap the sounding key again to stop.</p>
+    </section>
     <button id="mute" class="mute" type="button" hidden aria-pressed="true">
       <svg class="icon icon-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="m23 9-6 6M17 9l6 6"/></svg>
       <svg class="icon icon-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>
@@ -132,6 +175,7 @@
         <button id="demoBtn" type="button">Watch a demo</button>
         <button id="reviewBtn" type="button" hidden>Play back last take</button>
       </div>
+      <p class="small other-tools">Or <button id="tuneStart" type="button" class="link">tune your strings</button> · <button id="droneOpen" type="button" class="link">play a drone</button></p>
       <p id="notice" class="notice" role="status"></p>
       <p id="error" class="error" role="alert"></p>
     </div>

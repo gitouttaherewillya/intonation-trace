@@ -1,13 +1,16 @@
 import { createDetector } from './pitch.js';
 import { createPractice } from './practice.js';
+import { createBody } from './voice.js';
+import { createDrone } from './drone.js';
 import { ALL_KEYS, SYSTEMS, SYSTEM_NAMES, fifthsInKey, keyFor, keyName, keyValue, offset, parseKey, pitchClassOf, spell } from './intonation.js';
 
+const NOTE_NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
 const INSTRUMENTS = {
   violin: [55, 62, 69, 76], // G3 D4 A4 E5
   viola: [48, 55, 62, 69],  // C3 G3 D4 A4
   cello: [36, 43, 50, 57],  // C2 G2 D3 A3
 };
-const DEFAULTS = { instrument: 'violin', ref: 440, tuning: 'pure', tolerance: 5, window: 8, gate: -55, autoStop: 10, recordTakes: false, mode: 'trace', piece: '', system: 'equal', key: '-1' };
+const DEFAULTS = { instrument: 'violin', ref: 440, tuning: 'pure', tolerance: 5, window: 8, gate: -55, autoStop: 10, recordTakes: false, mode: 'trace', piece: '', system: 'equal', key: '-1', droneNote: null, droneMinutes: 6, droneFifth: false };
 const STORAGE_KEY = 'intonation-trace-settings';
 const BUF_SIZE = 2048;
 const MAX_FREQ = 2600;
@@ -15,8 +18,9 @@ const MIN_CLARITY = 0.8;
 const VIBRATO_WINDOW = 0.36; // s, about two vibrato cycles
 const ONSET_SETTLE = 0.045; // s, one analysis window
 const RIGHT_GUTTER = 92; // px kept free on the right of each chart for live labels
-const KEYS_W = 46;       // px of piano keyboard on the left of the pitch chart (and the same gutter on the cents chart)
-const BLACK_KEY_W = 28;
+// px of piano keyboard on the left of the pitch chart; twice as wide in drone mode, where it is for tapping
+let KEYS_W = 46;
+let BLACK_KEY_W = 28;
 
 const $ = (id) => document.getElementById(id);
 const settings = loadSettings();
@@ -198,11 +202,9 @@ const DEMO_TUNE = [
   [12, 1], [9, 1], [5, 1], [7, 2], [4, 1], [2, 1], [0, 3],
 ];
 const BEAT = 0.5;
-const BODY_SCALE = { violin: 1, viola: 0.8, cello: 0.45 };
 const rand = (n) => { const x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); };
 
-// A bowed string vibrates close to a sawtooth. The speakers hear it through filters standing in for
-// the instrument's body resonances, plus a little room reverb; the detector hears the plain tone.
+// The demo's tone goes to the detector as it is, and to the speakers through the shared string voice.
 function createDemo(ctx, analyser) {
   const osc = ctx.createOscillator();
   osc.type = 'sawtooth';
@@ -214,44 +216,16 @@ function createDemo(ctx, analyser) {
   vib.gain.value = 0;
   lfo.connect(vib).connect(osc.detune);
   osc.connect(env).connect(analyser);
-
-  const k = BODY_SCALE[settings.instrument];
-  const filters = [
-    ['highpass', openStrings()[0].freq * 0.7, 0.7, 0],
-    ['peaking', 280 * k, 2, 5],
-    ['peaking', 500 * k, 3, 4],
-    ['peaking', 2600 * k, 1.2, 4],
-    ['lowpass', 4500 * Math.sqrt(k), 0.5, 0],
-    ['lowpass', 4500 * Math.sqrt(k), 0.5, 0],
-  ].map(([type, frequency, Q, gain]) => new BiquadFilterNode(ctx, { type, frequency, Q, gain }));
-  filters.reduce((prev, f) => prev.connect(f), env);
-  const body = filters[filters.length - 1];
-
-  const out = ctx.createGain(); // master volume, which is also the mute
-  out.gain.value = 0;
-  const reverb = new ConvolverNode(ctx, { buffer: roomImpulse(ctx) });
-  const wet = new GainNode(ctx, { gain: 0.35 });
-  body.connect(out);
-  body.connect(reverb).connect(wet).connect(out);
-  out.connect(ctx.destination);
-
+  const body = createBody(ctx, settings.instrument, openStrings()[0].freq);
+  env.connect(body.input);
   osc.start();
   lfo.start();
-  return { osc, env, vib, out, next: ctx.currentTime + 0.2, i: 0 };
-}
-
-function roomImpulse(ctx, seconds = 1.8) {
-  const len = Math.floor(ctx.sampleRate * seconds);
-  const ir = ctx.createBuffer(2, len, ctx.sampleRate);
-  for (let ch = 0; ch < 2; ch++) {
-    const data = ir.getChannelData(ch);
-    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 4;
-  }
-  return ir;
+  return { osc, env, vib, out: body.out, next: ctx.currentTime + 0.2, i: 0 };
 }
 
 // What the demo plays, as [midi, beats]: the piece being practised, or the built-in tune.
 function demoTune() {
+  if (settings.mode === 'tune') return openStrings().map((s) => [s.note, 5, null, (s.midi - s.note) * 100]);
   return practice.demoNotes() || DEMO_TUNE.map(([step, beats]) => [INSTRUMENTS[settings.instrument][1] + step, beats]);
 }
 
@@ -266,8 +240,8 @@ function scheduleDemo() {
     d.next = Math.max(d.next, audio.ctx.currentTime + 0.3);
   }
   while (d.next < audio.ctx.currentTime + 0.4) {
-    const [midi, beats, fifths = null] = tune[d.i % tune.length];
-    const aim = offset(settings.system, currentKey(), pitchClass(midi), fifths); // plays in the chosen system
+    const [midi, beats, fifths = null, cents = null] = tune[d.i % tune.length];
+    const aim = cents ?? offset(settings.system, currentKey(), pitchClass(midi), fifths); // plays in the chosen system
     const start = d.next, dur = beats * BEAT;
     const onset = (rand(d.i * 2) - 0.5) * 50; // lands up to ±25 cents out...
     const settle = (rand(d.i * 2 + 1) - 0.5) * 16; // ...then is corrected to within ±8
@@ -503,6 +477,11 @@ function drawPitch(now) {
   const rowH = (h - 2 * pad) / (hi - lo);
   ctx.clearRect(0, 0, w, h);
   ctx.textBaseline = 'middle';
+  if (settings.mode === 'drone') {
+    drawKeyboard(ctx, h, lo, hi, y, rowH, null, null, droneKeys());
+    return;
+  }
+  if (settings.mode === 'tune') return; // the string cards take the chart's place
 
   // An evenly spaced line at every semitone; the keyboard alongside shows which note each one is
   ctx.fillStyle = palette.grid;
@@ -560,9 +539,10 @@ function drawPitch(now) {
 // A piano keyboard down the left edge, one semitone per row. Black keys fill their own row and white
 // keys stretch to meet them halfway, so the white keys beside B–C and E–F (no black key between) are
 // shorter than D, G and A. The note being played lights up in its intonation colour.
-function drawKeyboard(ctx, h, lo, hi, y, rowH, last, target) {
+function drawKeyboard(ctx, h, lo, hi, y, rowH, last, target, lit = []) {
   const played = last ? Math.round(last.midi) : null;
   const playedColour = last ? centsColour(centsOff(last.centre)) : null;
+  const fill = (m, normal) => (lit.includes(m) ? palette.target : m === played ? playedColour : normal);
   const top = (m) => (isBlack(m + 1) ? y(m + 1) : y(m + 0.5));
   const bottom = (m) => (isBlack(m - 1) ? y(m - 1) : y(m - 0.5));
   const first = Math.floor(lo) - 1, end = Math.ceil(hi) + 1;
@@ -574,15 +554,26 @@ function drawKeyboard(ctx, h, lo, hi, y, rowH, last, target) {
   ctx.fillRect(0, 0, KEYS_W, h);
   for (let m = first; m <= end; m++) {
     if (isBlack(m)) continue;
-    ctx.fillStyle = m === played ? playedColour : palette.keyWhite;
+    ctx.fillStyle = fill(m, palette.keyWhite);
     ctx.fillRect(0, top(m) + 0.5, KEYS_W - 1, bottom(m) - top(m) - 1);
   }
   for (let m = first; m <= end; m++) {
     if (!isBlack(m)) continue;
-    ctx.fillStyle = m === played ? playedColour : palette.keyBlack;
+    ctx.fillStyle = fill(m, palette.keyBlack);
     ctx.fillRect(0, y(m + 0.5), BLACK_KEY_W, rowH);
   }
-  if (rowH >= 7) {
+  if (settings.mode === 'drone' && rowH >= 11) {
+    // Every key named, to make picking a drone note easy
+    ctx.font = `${Math.min(12, Math.round(rowH * 0.8))}px system-ui, sans-serif`;
+    ctx.textAlign = 'right';
+    for (let m = first; m <= end; m++) {
+      ctx.fillStyle = isBlack(m) ? palette.keyWhite : palette.keyLabel;
+      if (lit.includes(m)) ctx.fillStyle = palette.ink;
+      ctx.font = `${pitchClass(m) === 0 || lit.includes(m) ? '600 ' : ''}${Math.min(12, Math.round(rowH * 0.8))}px system-ui, sans-serif`;
+      ctx.fillText(isBlack(m) ? NOTE_NAMES[pitchClass(m)] : noteLabel(m), isBlack(m) ? BLACK_KEY_W - 5 : KEYS_W - 6, y(m));
+    }
+    ctx.textAlign = 'left';
+  } else if (rowH >= 7) {
     ctx.font = `${Math.min(11, Math.round(rowH))}px system-ui, sans-serif`;
     ctx.textAlign = 'right';
     ctx.fillStyle = palette.keyLabel;
@@ -654,7 +645,19 @@ function updateReadout(now) {
   $('tuner').classList.toggle('idle', !last);
   $('zone').style.left = `${50 - settings.tolerance}%`;
   $('zone').style.width = `${2 * settings.tolerance}%`;
-  if (last) {
+  if (last && settings.mode === 'tune') {
+    const s = nearestString(last.centre);
+    const cents = (last.centre - s.midi) * 100;
+    needleCents += (cents - needleCents) * 0.35;
+    $('needle').style.left = `${50 + Math.max(-50, Math.min(50, needleCents))}%`;
+    $('needle').style.background = centsColour(needleCents);
+    $('noteName').textContent = NOTE_NAMES[pitchClass(s.note)];
+    $('noteOct').textContent = octaveOf(s.note);
+    $('cents').textContent = `${formatCents(cents)}¢`;
+    $('cents').style.color = centsColour(cents);
+    $('freq').textContent = `${midiToFreq(last.midi).toFixed(1)} Hz`;
+    showStrings(s, cents);
+  } else if (last) {
     const m = Math.round(last.midi);
     const cents = centsOff(last.centre);
     // Eased so vibrato reads as a gentle sway rather than a blur
@@ -668,6 +671,7 @@ function updateReadout(now) {
     $('freq').textContent = `${midiToFreq(last.midi).toFixed(1)} Hz`;
     showTicks(m);
   } else if (!paused) {
+    if (settings.mode === 'tune') showStrings(null, 0);
     $('noteName').textContent = '–';
     $('noteOct').textContent = '';
     $('cents').textContent = '';
@@ -823,7 +827,8 @@ document.addEventListener('keydown', (e) => {
   if (['INPUT', 'SELECT', 'BUTTON', 'TEXTAREA'].includes(e.target.tagName) || e.target.closest?.('dialog')) return;
   if (e.code === 'Space') {
     e.preventDefault();
-    if (audio) setPaused(!paused);
+    if (settings.mode === 'drone') toggleDrone();
+    else if (audio) setPaused(!paused);
     else togglePlayback();
   } else if (practice.active && (e.code === 'ArrowRight' || e.code === 'ArrowLeft')) {
     e.preventDefault();
@@ -848,22 +853,216 @@ const practice = createPractice({
   onChange: () => { showIntonation(); redraw(); },
 });
 
+const MODES = { trace: 'modeTrace', practice: 'modePractice', tune: 'modeTune', drone: 'modeDrone' };
+
 async function setMode(mode) {
+  if (!MODES[mode]) mode = 'trace';
+  // The drone has its own screen, and the microphone would only hear it
+  if (mode !== 'drone') drone.stop();
+  if (mode === 'drone' && audio) stop();
   settings.mode = mode;
   saveSettings();
-  $('modeTrace').setAttribute('aria-pressed', String(mode === 'trace'));
-  $('modePractice').setAttribute('aria-pressed', String(mode === 'practice'));
+  for (const [m, id] of Object.entries(MODES)) $(id).setAttribute('aria-pressed', String(m === mode));
+  document.body.dataset.mode = mode;
   document.body.classList.toggle('practising', mode === 'practice');
+  KEYS_W = mode === 'drone' ? 96 : 46;
+  BLACK_KEY_W = mode === 'drone' ? 60 : 28;
+  if (mode === 'drone') $('overlay').hidden = true;
   await practice.show(mode === 'practice');
   showIntonation();
+  showDrone();
+  buildStrings();
   redraw();
 }
-$('modeTrace').addEventListener('click', () => setMode('trace'));
-$('modePractice').addEventListener('click', () => setMode('practice'));
+for (const [m, id] of Object.entries(MODES)) $(id).addEventListener('click', () => setMode(m));
+// From the start screen
+$('tuneStart').addEventListener('click', async () => { await setMode('tune'); start(false); });
+$('droneOpen').addEventListener('click', () => setMode('drone'));
+
+// ---------- tune ----------
+
+const nearestString = (midi) => openStrings().reduce((a, b) => (Math.abs(b.midi - midi) < Math.abs(a.midi - midi) ? b : a));
+
+// One card per open string, showing its target; the string being heard lights up in its intonation colour.
+function buildStrings() {
+  if (settings.mode !== 'tune') return;
+  $('tuneStrings').replaceChildren(...openStrings().map((s) => {
+    const card = document.createElement('div');
+    card.className = 'string-card';
+    card.dataset.note = s.note;
+    card.innerHTML = `<span class="string-name">${NOTE_NAMES[pitchClass(s.note)]}<sub>${octaveOf(s.note)}</sub></span><span class="string-freq">${s.freq.toFixed(1)} Hz</span><span class="string-cents"></span>`;
+    return card;
+  }));
+  for (const b of document.querySelectorAll('[data-strings]')) b.setAttribute('aria-checked', String(b.dataset.strings === settings.tuning));
+  showStrings(null, 0);
+}
+let stringsShown = '';
+function showStrings(s, cents) {
+  const state = s ? `${s.note}:${Math.round(cents)}` : '';
+  if (state === stringsShown) return;
+  stringsShown = state;
+  for (const card of $('tuneStrings').children) {
+    const on = s && Number(card.dataset.note) === s.note;
+    card.classList.toggle('on', Boolean(on));
+    card.style.borderColor = on ? centsColour(cents) : '';
+    card.querySelector('.string-cents').textContent = on ? `${formatCents(cents)}¢` : '';
+    card.querySelector('.string-cents').style.color = on ? centsColour(cents) : '';
+  }
+  $('tuneHint').textContent = !s ? 'Play an open string.'
+    : Math.abs(cents) <= settings.tolerance ? `${NOTE_NAMES[pitchClass(s.note)]} is in tune.`
+    : cents < 0 ? `${NOTE_NAMES[pitchClass(s.note)]} is flat: tune up.` : `${NOTE_NAMES[pitchClass(s.note)]} is sharp: tune down.`;
+  $('tuneHint').style.color = s ? centsColour(cents) : '';
+}
+for (const b of document.querySelectorAll('[data-strings]')) b.addEventListener('click', () => {
+  settings.tuning = b.dataset.strings;
+  $('tuning').value = settings.tuning;
+  saveSettings();
+  stringsShown = null;
+  buildStrings();
+  redraw();
+});
+$('tuning').addEventListener('change', () => buildStrings());
+$('instrument').addEventListener('change', () => { buildStrings(); showDrone(); });
+
+// ---------- drone ----------
+
+// Drone notes are tuned as the open strings are: in pure fifths from A (the same note as the key
+// note in Pythagorean and just intonation), or equal tempered if the strings are set that way.
+function droneFreq(m) {
+  const cents = settings.tuning === 'pure' ? offset('pythagorean', keyFor(pitchClass(m), false), pitchClass(m)) : 0;
+  return midiToFreq(m + cents / 100);
+}
+const DURATIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 40, 45, 60];
+const noteLabel = (m) => `${NOTE_NAMES[pitchClass(m)]}${octaveOf(m)}`;
+function droneNote() {
+  const [lo, hi] = midiRange();
+  const fallback = INSTRUMENTS[settings.instrument].find((m) => pitchClass(m) === 2); // the D string
+  const m = settings.droneNote ?? fallback;
+  return m >= Math.ceil(lo) && m <= Math.floor(hi) ? m : fallback;
+}
+const droneKeys = () => (drone.playing || settings.mode === 'drone' ? [droneNote(), ...(settings.droneFifth ? [droneNote() + 7] : [])] : []);
+
+const drone = createDrone({
+  onTick: (left) => {
+    const s = Math.ceil(left);
+    $('droneLeft').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} left`;
+  },
+  onEnd: () => {
+    releaseWakeLock();
+    showDrone();
+  },
+});
+
+function playDrone() {
+  const m = droneNote();
+  drone.play({
+    freq: droneFreq(m),
+    fifth: settings.droneFifth,
+    minutes: settings.droneMinutes,
+    instrument: settings.instrument,
+    lowestFreq: Math.min(openStrings()[0].freq, droneFreq(m)),
+  });
+  requestWakeLock();
+  showDrone();
+}
+function toggleDrone() {
+  if (drone.playing) drone.stop();
+  else playDrone();
+}
+function setDroneNote(m) {
+  settings.droneNote = m;
+  saveSettings();
+  if (drone.playing) playDrone();
+  showDrone();
+  redraw();
+}
+
+function showDrone() {
+  if (settings.mode !== 'drone') return;
+  const m = droneNote();
+  const [lo, hi] = midiRange();
+  $('droneName').textContent = NOTE_NAMES[pitchClass(m)];
+  $('droneOct').textContent = octaveOf(m);
+  $('droneFreq').textContent = `${droneFreq(m).toFixed(1)} Hz${settings.droneFifth ? ` + ${(droneFreq(m) * 1.5).toFixed(1)} Hz` : ''}`;
+  $('droneNoteLabel').textContent = noteLabel(m);
+  const notes = [];
+  for (let n = Math.floor(hi); n >= Math.ceil(lo); n--) notes.push(new Option(noteLabel(n), n));
+  $('droneNoteSelect').replaceChildren(...notes);
+  $('droneNoteSelect').value = m;
+  $('droneStringBtns').replaceChildren(...INSTRUMENTS[settings.instrument].map((n) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = noteLabel(n);
+    b.setAttribute('aria-pressed', String(n === m));
+    b.addEventListener('click', () => setDroneNote(n));
+    return b;
+  }));
+  $('droneMinutesLabel').textContent = `${settings.droneMinutes} min`;
+  $('droneMinutesSelect').value = settings.droneMinutes;
+  $('droneFifth').checked = settings.droneFifth;
+  $('droneGo').textContent = drone.playing ? 'Stop' : 'Play drone';
+  $('droneGo').classList.toggle('primary', !drone.playing);
+  $('droneLeft').hidden = !drone.playing;
+  $('dronePanel').classList.toggle('playing', drone.playing);
+}
+
+$('droneMinutesSelect').append(...DURATIONS.map((d) => new Option(`${d} min`, d)));
+function setDroneMinutes(d) {
+  settings.droneMinutes = d;
+  saveSettings();
+  drone.setMinutes(d);
+  showDrone();
+}
+$('droneMinutesSelect').addEventListener('change', () => setDroneMinutes(Number($('droneMinutesSelect').value)));
+for (const [id, delta] of [['droneLess', -1], ['droneMore', 1]]) {
+  $(id).addEventListener('click', () => {
+    const i = DURATIONS.indexOf(settings.droneMinutes);
+    const next = i < 0 ? DURATIONS.find((d) => d >= settings.droneMinutes) ?? 6 : DURATIONS[Math.max(0, Math.min(DURATIONS.length - 1, i + delta))];
+    setDroneMinutes(next);
+  });
+}
+$('droneNoteSelect').addEventListener('change', () => setDroneNote(Number($('droneNoteSelect').value)));
+for (const [id, delta] of [['droneDown', -1], ['droneUp', 1]]) {
+  $(id).addEventListener('click', () => {
+    const [lo, hi] = midiRange();
+    setDroneNote(Math.max(Math.ceil(lo), Math.min(Math.floor(hi), droneNote() + delta)));
+  });
+}
+$('droneFifth').addEventListener('change', () => {
+  settings.droneFifth = $('droneFifth').checked;
+  saveSettings();
+  if (drone.playing) playDrone();
+  showDrone();
+  redraw();
+});
+$('droneGo').addEventListener('click', toggleDrone);
+
+// Tapping a key plays it; tapping the note already playing stops it.
+pitchCanvas.addEventListener('pointerdown', (e) => {
+  if (settings.mode !== 'drone') return;
+  const rect = pitchCanvas.getBoundingClientRect();
+  const x = e.clientX - rect.left, yPx = e.clientY - rect.top;
+  if (x > KEYS_W) return;
+  const [lo, hi] = midiRange();
+  const pad = 8;
+  const at = hi - ((yPx - pad) / (rect.height - 2 * pad)) * (hi - lo); // fractional MIDI under the finger
+  let m = Math.round(at);
+  // Beyond the black keys' width, a black key's row belongs to the white keys either side
+  if (isBlack(m) && x > BLACK_KEY_W) m = at > m ? m + 1 : m - 1;
+  if (m < Math.ceil(lo) || m > Math.floor(hi)) return;
+  if (drone.playing && m === droneNote()) {
+    drone.stop();
+    return;
+  }
+  settings.droneNote = m;
+  saveSettings();
+  playDrone();
+  redraw();
+});
 
 new ResizeObserver(redraw).observe(document.querySelector('.charts'));
 readPalette();
-setMode(settings.mode === 'practice' ? 'practice' : 'trace');
+setMode(settings.mode);
 
 // ?demo starts the demo straight away (handy for a quick look, or for screenshots)
 if (new URLSearchParams(location.search).has('demo')) start(true);

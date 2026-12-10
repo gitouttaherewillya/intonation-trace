@@ -357,3 +357,87 @@ label.check input { width: 18px; height: 18px; margin: 0; accent-color: var(--ac
   .ref input { width: 4em; }
   button, select { padding: 6px 10px; }
 }
+
+/* ---------- Tune and Drone modes ---------- */
+.modes .short { display: none; }
+@media (max-width: 440px) {
+  .modes .long { display: none; }
+  .modes .short { display: inline; }
+}
+.tune-panel, .drone-panel { display: none; }
+body[data-mode="tune"] #pitchChart { display: none; }
+body[data-mode="tune"] .tune-panel { display: flex; }
+body[data-mode="drone"] .drone-panel { display: flex; }
+/* Neither mode is about melodic intonation; the drone doesn't listen at all */
+body[data-mode="tune"] .intonation, body[data-mode="drone"] .intonation,
+body[data-mode="tune"] .tuner .ticks,
+body[data-mode="drone"] .readout, body[data-mode="drone"] #toggle, body[data-mode="drone"] #pause,
+body[data-mode="tune"] #player, body[data-mode="drone"] #player { display: none; }
+
+.tune-panel {
+  flex: 3;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 20px 16px;
+  background: var(--plot);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  text-align: center;
+}
+.tune-strings { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.string-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 76px;
+  padding: 10px 14px;
+  border: 3px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  transition: transform 0.12s, border-color 0.12s;
+  font-variant-numeric: tabular-nums;
+}
+.string-card.on { transform: scale(1.08); }
+.string-name { font-size: 34px; font-weight: 650; line-height: 1.1; }
+.string-name sub, .drone-note sub { font-size: 0.42em; color: var(--muted); font-weight: 500; vertical-align: baseline; margin-left: 1px; }
+.string-freq { font-size: 13px; color: var(--muted); }
+.string-cents { font-size: 17px; font-weight: 600; min-height: 1.4em; }
+.tune-hint { margin: 0; font-size: 18px; font-weight: 600; min-height: 1.4em; }
+.tune-panel .hint { max-width: 34em; margin: 0; color: var(--muted); }
+
+/* The drone's controls sit over the chart, beside the (wider) keyboard */
+.drone-panel {
+  position: absolute;
+  top: 7px;
+  bottom: 13px;
+  left: calc(16px + 96px + 1px);
+  right: 17px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 20px;
+  overflow-y: auto;
+}
+.drone-now { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.drone-note { font-size: 64px; font-weight: 650; line-height: 1; }
+.drone-freq { color: var(--muted); font-variant-numeric: tabular-nums; }
+.drone-row { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
+.drone-label { min-width: 4.2em; color: var(--muted); font-size: 14px; }
+.drone-strings { display: flex; gap: 6px; flex-wrap: wrap; }
+.drone-strings button { min-height: 32px; padding: 4px 10px; font-size: 14px; border-radius: 999px; }
+.drone-strings button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); font-weight: 600; }
+.drone-go { min-width: 8em; min-height: 42px; font-size: 16px; font-weight: 600; }
+.drone-left { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.drone-left[hidden] { display: none; }
+.drone-panel .hint { margin: 0; color: var(--muted); }
+body[data-mode="drone"] #pitchChart { cursor: pointer; }
+@media (max-width: 520px) {
+  .drone-panel { padding: 12px; gap: 10px; }
+  .drone-note { font-size: 48px; }
+  .drone-label { min-width: 0; flex-basis: 100%; }
+}
+
+.link { background: none; border: 0; padding: 0; min-height: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
+.other-tools { margin-top: 12px; }
